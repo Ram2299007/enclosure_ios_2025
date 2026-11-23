@@ -137,8 +137,8 @@ function getIceServers() {
         // (e.g. symmetric NAT, corporate firewall, carrier-grade NAT)
         {
             urls: [
-                'turn:relay1.expressturn.com:3478',              // UDP
-                'turn:relay1.expressturn.com:3478?transport=tcp'  // TCP fallback
+                'turn:turn.enclosuremessenger.com:3478?transport=udp', // UDP
+                'turn:turn.enclosuremessenger.com:3478?transport=tcp'  // TCP fallback
             ],
             username: 'efWBBHBEBKZEFW8XHM',
             credential: '7Dn4xMUvLCGCnMBL'
