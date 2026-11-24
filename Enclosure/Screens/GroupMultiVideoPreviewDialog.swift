@@ -714,18 +714,26 @@ struct GroupMultiVideoPreviewDialog: View {
                 return
             }
             
-            // Export AVAsset to Data
-            if let urlAsset = avAsset as? AVURLAsset {
-                // Direct file URL available
-                do {
-                    let videoData = try Data(contentsOf: urlAsset.url)
-                    completion(.success(videoData))
-                } catch {
-                    completion(.failure(error))
+            // Shrink to 720p H.264 first (same as Android); nil = already small or failed.
+            VideoCompressor.compress(avAsset) { compressedURL in
+                if let url = compressedURL, let data = try? Data(contentsOf: url) {
+                    try? FileManager.default.removeItem(at: url)
+                    completion(.success(data))
+                    return
                 }
-            } else {
-                // Need to export the asset
-                self.exportAVAssetToData(avAsset, completion: completion)
+                // Export AVAsset to Data
+                if let urlAsset = avAsset as? AVURLAsset {
+                    // Direct file URL available
+                    do {
+                        let videoData = try Data(contentsOf: urlAsset.url)
+                        completion(.success(videoData))
+                    } catch {
+                        completion(.failure(error))
+                    }
+                } else {
+                    // Need to export the asset
+                    self.exportAVAssetToData(avAsset, completion: completion)
+                }
             }
         }
     }
