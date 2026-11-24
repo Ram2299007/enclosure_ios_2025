@@ -437,10 +437,71 @@ final class NativeWebRTCManager: NSObject {
         return peerConnections[peerId] != nil
     }
 
+    // MARK: - Relay video cap
+
+    /// Outgoing video cap while media goes through our TURN relay. Direct (P2P/STUN) calls
+    /// cost us nothing and stay uncapped. Capture is already 640x480, so relayed video is
+    /// 480p at about 0.5 Mbps. Same as Android RelayVideoCap.
+    static let relayMaxBitrateBps = 500_000
+    private var relayTimers: [String: Timer] = [:]
+    private var relayCapped: [String: Bool] = [:]
+
+    /// Checks now and every 10 s (ICE can move between direct and relay mid-call). Main thread.
+    func startRelayWatch(_ peerId: String) {
+        guard relayTimers[peerId] == nil, peerConnections[peerId] != nil else { return }
+        relayTimers[peerId] = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            self?.checkRelay(peerId)
+        }
+        checkRelay(peerId)
+    }
+
+    private func stopRelayWatch(_ peerId: String) {
+        relayTimers.removeValue(forKey: peerId)?.invalidate()
+        relayCapped.removeValue(forKey: peerId)
+    }
+
+    private func checkRelay(_ peerId: String) {
+        guard let pc = peerConnections[peerId] else { return stopRelayWatch(peerId) }
+        // GoogleWebRTC 1.0.136171 only has legacy stats.
+        pc.stats(for: nil, statsOutputLevel: .standard) { [weak self] reports in
+            let relay = NativeWebRTCManager.usesRelay(reports)
+            DispatchQueue.main.async {
+                guard let self = self, self.peerConnections[peerId] === pc,
+                      self.relayCapped[peerId] != relay else { return }
+                NativeWebRTCManager.applyVideoCap(pc, relay: relay)
+                self.relayCapped[peerId] = relay
+                NSLog(relay ? "🔗 [NativeWebRTC] Peer \(peerId) relayed via TURN: video capped at \(NativeWebRTCManager.relayMaxBitrateBps / 1000) kbps"
+                            : "🔗 [NativeWebRTC] Peer \(peerId) direct: video cap removed")
+            }
+        }
+    }
+
+    /// True when the active ICE candidate pair has a relay candidate on either side
+    /// (legacy stats: googCandidatePair with googActiveConnection == "true").
+    static func usesRelay(_ reports: [RTCLegacyStatsReport]) -> Bool {
+        for r in reports where r.type == "googCandidatePair" && r.values["googActiveConnection"] == "true" {
+            return r.values["googLocalCandidateType"] == "relay" || r.values["googRemoteCandidateType"] == "relay"
+        }
+        return false
+    }
+
+    /// Sets (relay) or clears (direct) the bitrate cap on every outgoing video encoding.
+    static func applyVideoCap(_ pc: RTCPeerConnection, relay: Bool) {
+        for sender in pc.senders where sender.track?.kind == kRTCMediaStreamTrackKindVideo {
+            let params = sender.parameters
+            guard !params.encodings.isEmpty else { continue }
+            for encoding in params.encodings {
+                encoding.maxBitrateBps = relay ? NSNumber(value: relayMaxBitrateBps) : nil
+            }
+            sender.parameters = params
+        }
+    }
+
     // MARK: - Cleanup
 
     func removePeer(_ peerId: String) {
         guard let pc = peerConnections[peerId] else { return }
+        stopRelayWatch(peerId)
         pc.close()
         peerConnections.removeValue(forKey: peerId)
         answerSetForPeer.remove(peerId)
@@ -449,6 +510,7 @@ final class NativeWebRTCManager: NSObject {
 
     func stopAll() {
         stopVideoCapture()
+        Array(relayTimers.keys).forEach { stopRelayWatch($0) }
         peerConnections.values.forEach { $0.close() }
         peerConnections.removeAll()
         delegateWrappers.removeAll()
@@ -513,6 +575,8 @@ private final class PeerConnectionDelegateWrapper: NSObject, RTCPeerConnectionDe
             }
             // Always report connect — needed for ICE restart reconnection
             manager?.delegate?.webRTCManager(manager!, didConnectPeer: peerId)
+            let id = peerId
+            DispatchQueue.main.async { [weak manager] in manager?.startRelayWatch(id) }
         case .disconnected:
             // Temporary disconnect — ICE restart may recover this
             // Reset connectedReported so reconnection can be reported
