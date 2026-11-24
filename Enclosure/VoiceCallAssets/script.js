@@ -92,17 +92,9 @@ function getIceServers() {
         { urls: 'stun:stun1.l.google.com:19302' },
         { urls: 'stun:stun2.l.google.com:19302' },
         { urls: 'stun:stun3.l.google.com:19302' },
-        { urls: 'stun:stun4.l.google.com:19302' },
-        // Fallback ONLY: TURN relay — used when direct P2P / STUN fails
-        // (e.g. symmetric NAT, corporate firewall, carrier-grade NAT)
-        {
-            urls: [
-                'turn:turn.enclosuremessenger.com:3478?transport=udp', // UDP
-                'turn:turn.enclosuremessenger.com:3478?transport=tcp'  // TCP fallback
-            ],
-            username: 'efWBBHBEBKZEFW8XHM',
-            credential: '7Dn4xMUvLCGCnMBL'
-        }
+        { urls: 'stun:stun4.l.google.com:19302' }
+        // TURN relay is not used by this legacy WebView path (it needs time-limited
+        // credentials from the call server). Native calls use TurnCredentialsProvider.
     ];
     console.log('[ICE Servers Config] Using public STUN servers + TURN fallback:');
     iceServers.forEach((server, index) => {

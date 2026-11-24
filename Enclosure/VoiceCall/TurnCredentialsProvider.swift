@@ -5,10 +5,10 @@ import WebRTC
 /// Supplies TURN credentials for calls.
 ///
 /// Credentials come from the call server (Oracle) at `apiURL`, which checks the user's
-/// Firebase ID token and returns either time-limited credentials or, during the migration,
-/// the static coturn user. They are fetched ahead of time with `prefetch()` and cached, so
-/// `iceServers()` never blocks call setup. With nothing usable cached, the built-in fallback
-/// is used, so calls work exactly as before if the API is unreachable.
+/// Firebase ID token and returns time-limited credentials (coturn use-auth-secret). They are
+/// fetched ahead of time with `prefetch()` and cached, so `iceServers()` never blocks call
+/// setup. With nothing usable cached, the call uses STUN only (enough for most networks) and
+/// a fetch starts for the next call. No credentials are built into the app.
 ///
 /// TURN stays a fallback: ICE still prefers host and STUN candidates.
 enum TurnCredentialsProvider {
@@ -21,15 +21,6 @@ enum TurnCredentialsProvider {
     private static let minRemaining: TimeInterval = 2 * 3600
 
     private static let stunURL = "stun:turn.enclosuremessenger.com:3478"
-    private static let fallbackTurnURLs = [
-        "turn:turn.enclosuremessenger.com:3478?transport=udp",
-        "turn:turn.enclosuremessenger.com:3478?transport=tcp",
-        "turns:turn.enclosuremessenger.com:5349?transport=tcp",
-    ]
-    // Kept only for when the API cannot be reached; remove once the server switches
-    // to time-limited credentials (CRED_MODE=rest).
-    private static let fallbackUsername = "efWBBHBEBKZEFW8XHM"
-    private static let fallbackCredential = "7Dn4xMUvLCGCnMBL"
 
     private static let lock = NSLock()
     private static var inFlight = false
@@ -58,7 +49,7 @@ enum TurnCredentialsProvider {
         }
 
         guard let user = Auth.auth().currentUser else {
-            NSLog("⚠️ [TurnCredentials] No Firebase user; using fallback TURN credentials")
+            NSLog("⚠️ [TurnCredentials] No Firebase user; calls will use STUN only until signed in")
             finish()
             return
         }
@@ -90,15 +81,16 @@ enum TurnCredentialsProvider {
         }
     }
 
-    /// ICE servers for a new peer connection. Never blocks; falls back to built-in credentials.
+    /// ICE servers for a new peer connection. Never blocks; STUN only when no credentials are cached.
     static func iceServers() -> [RTCIceServer] {
         var servers = [RTCIceServer(urlStrings: [stunURL])]
         if let cached = readCached() {
             servers.append(RTCIceServer(urlStrings: cached.urls, username: cached.username, credential: cached.credential))
             return servers
         }
-        prefetch() // refresh for the next call
-        servers.append(RTCIceServer(urlStrings: fallbackTurnURLs, username: fallbackUsername, credential: fallbackCredential))
+        // No usable TURN credentials: STUN only for this call, and fetch for the next one.
+        NSLog("⚠️ [TurnCredentials] No cached TURN credentials; this call uses STUN only")
+        prefetch()
         return servers
     }
 
