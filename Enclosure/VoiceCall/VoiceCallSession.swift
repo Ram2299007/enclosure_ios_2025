@@ -1074,15 +1074,8 @@ final class VoiceCallSession: ObservableObject {
         }
         removeCallNotificationSent = true
 
-        let ref = Database.database().reference().child("removeCallNotification").child(receiverId).childByAutoId()
-        let key = ref.key ?? UUID().uuidString
-        ref.setValue(key) { error, _ in
-            if let error = error {
-                NSLog("⚠️ [VoiceCallSession] Failed to send removeCallNotification: \(error.localizedDescription)")
-            } else {
-                NSLog("✅ [VoiceCallSession] removeCallNotification sent to receiverId=\(receiverId), key=\(key)")
-            }
-        }
+        CallCancelSignal.send(node: CallCancelSignal.voice, receiverUid: receiverId, roomId: roomId)
+        NSLog("✅ [VoiceCallSession] removeCallNotification sent to receiverId=\(receiverId), room=\(roomId)")
     }
 
     /// Clean up any removeCallNotification entries addressed to our own UID

@@ -487,13 +487,7 @@ final class NativeVoiceCallSession: ObservableObject {
         NSLog("📞 [NativeSession] removeCallNotification — sending (call was NOT connected)")
         // Post notification to Firebase so receiver knows call ended
         // (same as existing VoiceCallSession logic)
-        let ref = Database.database().reference()
-        let data: [String: Any] = [
-            "senderId": myUid,
-            "receiverId": payload.receiverId,
-            "type": "removeCall"
-        ]
-        ref.child("removeCallNotification").child(payload.receiverId).setValue(data)
+        CallCancelSignal.send(node: CallCancelSignal.voice, receiverUid: payload.receiverId, roomId: roomId)
         NSLog("📤 [NativeSession] Sent removeCall notification")
     }
 

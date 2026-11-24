@@ -523,6 +523,8 @@ extension VoIPPushManager: PKPushRegistryDelegate {
         NSLog("📞 [VoIP] Observing \(rootNode) for uid=\(trimmedUid), room=\(roomId)")
         let ref = Database.database().reference().child(rootNode).child(trimmedUid)
         removeCallObserverHandle = ref.observe(.childAdded) { snapshot in
+            // Only the entry for this ringing call counts; leftovers from earlier calls are ignored.
+            guard CallCancelSignal.isFor(snapshot, roomId: roomId) else { return }
             let key = snapshot.key
             NSLog("📞 [VoIP] \(rootNode) RECEIVED key=\(key)")
 

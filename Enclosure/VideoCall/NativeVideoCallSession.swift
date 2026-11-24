@@ -361,8 +361,7 @@ final class NativeVideoCallSession: ObservableObject {
         let receiverId = payload.receiverId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !receiverId.isEmpty else { return }
         removeCallNotificationSent = true
-        let ref = Database.database().reference().child("removeVideoCallNotification").child(receiverId).childByAutoId()
-        ref.setValue(ref.key ?? UUID().uuidString)
+        CallCancelSignal.send(node: CallCancelSignal.video, receiverUid: receiverId, roomId: roomId)
         NSLog("📤 [VideoSession] removeVideoCallNotification sent to \(receiverId)")
     }
 
