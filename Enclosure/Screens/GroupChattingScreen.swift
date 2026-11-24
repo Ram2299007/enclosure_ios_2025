@@ -121,6 +121,8 @@ struct GroupChattingScreen: View {
     @State private var uniqueDates: Set<String> = [] // Track unique dates for date headers
     @State private var initiallyLoadedMessageIds: Set<String> = [] // Prevent duplicates from listener
     @State private var firebaseListenerHandle: DatabaseHandle? = nil // Firebase listener handle
+    @State private var liveListenerQuery: DatabaseQuery? = nil // live window query (added + changed)
+    @State private var liveWindowStartKey: String? = nil // oldest key of the first page
     @State private var hasMoreMessages: Bool = true // Track if there are more messages to load
     @State private var selectedMessageIds: Set<String> = [] // Track selected messages for multi-select
     @State private var messageReceiverLoaders: [String: Int] = [:] // Store receiverLoader for each message (from Firebase)
@@ -3151,8 +3153,8 @@ struct GroupChattingScreen: View {
         
         let database = Database.database().reference()
         let chatPath = "\(Constant.GROUPCHAT)/\(senderRoom)"
-        database.child(chatPath).keepSynced(true)
-        
+        // No keepSynced: it kept the whole group conversation downloading even after leaving.
+
         // Query last 10 messages ordered by key (matching Android orderByKey().limitToLast(10))
             let limitedQuery = database.child(chatPath)
             .queryOrderedByKey()
@@ -3215,6 +3217,7 @@ struct GroupChattingScreen: View {
                     // Set lastKey for pagination (oldest message key)
                     if let oldestKey = oldestKey {
                         self.lastKey = oldestKey
+                        self.liveWindowStartKey = oldestKey
                         print("📱 [fetchMessages] Set lastKey to: \(oldestKey)")
                     }
                     
@@ -3274,13 +3277,20 @@ struct GroupChattingScreen: View {
         
         let database = Database.database().reference()
         let chatPath = "\(Constant.GROUPCHAT)/\(senderRoom)"
-        database.child(chatPath).keepSynced(true)
-        
+
         print("📱 [attachFullListener] Attaching real-time listener for room: \(senderRoom)")
-        
+
+        // Live updates only from the oldest loaded message onward; older pages come from
+        // loadMore(). Without this bound (and with keepSynced) every open downloaded the
+        // whole group conversation.
+        var liveQuery = database.child(chatPath).queryOrderedByKey()
+        if let start = liveWindowStartKey {
+            liveQuery = liveQuery.queryStarting(atValue: start)
+        }
+        liveListenerQuery = liveQuery
+
         // Use ChildEventListener for real-time updates (matching Android addChildEventListener)
-        let handle = database.child(chatPath)
-            .queryOrderedByKey()
+        let handle = liveQuery
             .observe(.childAdded) { snapshot in
                 // Skip messages that were already loaded in initial fetch (matching ChattingScreen)
                 if self.initiallyLoadedMessageIds.contains(snapshot.key) {
@@ -3291,7 +3301,7 @@ struct GroupChattingScreen: View {
             }
         
         // Also observe child changed events (matching Android onChildChanged)
-        database.child(chatPath).observe(.childChanged) { snapshot in
+        liveQuery.observe(.childChanged) { snapshot in
             self.handleChildChanged(snapshot: snapshot)
         }
         
@@ -3630,6 +3640,8 @@ struct GroupChattingScreen: View {
             database.child(chatPath).removeObserver(withHandle: handle)
             firebaseListenerHandle = nil
         }
+        liveListenerQuery?.removeAllObservers()
+        liveListenerQuery = nil
     }
     
     // MARK: - Handle Half Swipe Reply

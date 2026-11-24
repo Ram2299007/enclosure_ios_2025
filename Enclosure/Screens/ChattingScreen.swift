@@ -97,6 +97,7 @@ struct ChattingScreen: View {
     @State private var allowAnimatedScroll: Bool = false // Enable animated scrolls after initial scroll completes
     @State private var firebaseListenerHandle: DatabaseHandle?
     @State private var firebaseChildListenerHandle: DatabaseHandle?
+    @State private var fullListenerQuery: DatabaseQuery?
     @State private var scrollViewProxy: ScrollViewProxy? = nil // Hold proxy for manual scrolls (down arrow)
     @State private var showScrollDownButton: Bool = false // Show when user is away from bottom
     @State private var isLastItemVisible: Bool = false // Track if last message is visible (matching Android)
@@ -3036,8 +3037,8 @@ struct ChattingScreen: View {
             
             let database = Database.database().reference()
             let chatPath = "\(Constant.CHAT)/\(receiverRoom)"
-            database.child(chatPath).keepSynced(true)
-            
+            // No keepSynced: it kept the whole conversation downloading even after leaving.
+
             let limitedQuery = database.child(chatPath)
                 .queryOrdered(byChild: "timestamp")
                 .queryLimited(toLast: 10)
@@ -3179,10 +3180,16 @@ struct ChattingScreen: View {
         
         let database = Database.database().reference()
         let chatPath = "\(Constant.CHAT)/\(receiverRoom)"
-        database.child(chatPath).keepSynced(true)
-        
-        let fullQuery = database.child(chatPath)
+
+        // Live updates only from the oldest loaded message onward (new messages, edits,
+        // reactions, deletes on screen); older pages come from loadMore(). Without this bound
+        // (and with keepSynced) every open downloaded the whole conversation.
+        var fullQuery = database.child(chatPath)
             .queryOrdered(byChild: "timestamp")
+        if oldestInitialTimestamp > 0 {
+            fullQuery = fullQuery.queryStarting(atValue: oldestInitialTimestamp)
+        }
+        fullListenerQuery = fullQuery
         
         // Listen for child added events (matching Android addChildEventListener.onChildAdded)
         firebaseChildListenerHandle = fullQuery.observe(.childAdded) { snapshot in
@@ -3670,6 +3677,10 @@ struct ChattingScreen: View {
             firebaseChildListenerHandle = nil
             print("📱 [removeFirebaseListeners] Removed child listener")
         }
+        // Also the changed/removed observers on the live window query.
+        fullListenerQuery?.removeAllObservers()
+        fullListenerQuery = nil
+        fullListenerAttached = false
         
         // Remove typing indicator listener (matching Android cleanupTypingListener)
         if let handle = typingListenerHandle, let ref = typingRef {
