@@ -2435,7 +2435,7 @@ struct GroupChattingScreen: View {
                 return
             }
             
-            let image = UIImage(data: data)
+            let image = UIImage(data: data)?.scaledForUpload()
             let jpegData = image?.jpegData(compressionQuality: 0.85) ?? data
             let width = image?.cgImage?.width ?? Int(asset.pixelWidth)
             let height = image?.cgImage?.height ?? Int(asset.pixelHeight)

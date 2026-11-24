@@ -1072,7 +1072,7 @@ struct PostAdvertiseView: View {
         errorMessage = nil
 
         let states = selectedStates.sorted().joined(separator: ",")
-        let mediaData = images.compactMap { $0.jpegData(compressionQuality: 0.8) }
+        let mediaData = images.compactMap { $0.scaledForUpload().jpegData(compressionQuality: 0.8) }
 
         ApiService.shared.postAdvertisement(
             uid: uid, country: selectedCountry, category: selectedCategory,

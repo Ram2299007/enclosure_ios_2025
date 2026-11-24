@@ -2266,7 +2266,7 @@ class ApiService {
                     contentMode: .default,
                     options: opts
                 ) { image, _ in
-                    if let image = image, let data = image.jpegData(compressionQuality: 0.85) {
+                    if let image = image, let data = image.scaledForUpload().jpegData(compressionQuality: 0.85) {
                         mediaItems[i] = (data, "image/jpeg", "story_\(i).jpg")
                     }
                     group.leave()
@@ -2285,7 +2285,7 @@ class ApiService {
                     contentMode: .aspectFill,
                     options: thumbOpts
                 ) { image, _ in
-                    if let image = image, let data = image.jpegData(compressionQuality: 0.80) {
+                    if let image = image, let data = image.scaledForUpload().jpegData(compressionQuality: 0.80) {
                         thumbnailItems[i] = (data, "image/jpeg", "story_thumb_\(i).jpg")
                     }
                     inner.leave()

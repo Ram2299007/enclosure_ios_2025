@@ -130,7 +130,7 @@ class SharedContentHandler: ObservableObject {
     
     // MARK: - Helper Functions
     private func saveImageToTemp(_ image: UIImage) -> URL? {
-        guard let data = image.jpegData(compressionQuality: 0.8) else { return nil }
+        guard let data = image.scaledForUpload().jpegData(compressionQuality: 0.8) else { return nil }
         
         let tempDir = FileManager.default.temporaryDirectory
         let fileName = UUID().uuidString + ".jpg"

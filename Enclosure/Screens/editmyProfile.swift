@@ -270,7 +270,7 @@ struct EditmyProfile: View {
                                 }else{
 
                                     let image = selectedImage
-                                    let imageData = image?.jpegData(compressionQuality: 0.7) // Adjust the compression as needed
+                                    let imageData = image?.scaledForUpload().jpegData(compressionQuality: 0.7) // Adjust the compression as needed
 
                                     ApiService.profile_update(uid: uid, full_name: fullName, caption: caption, photo: imageData) { success, message in
                                         if success {
