@@ -643,7 +643,7 @@ struct MultiVideoPreviewDialog: View {
         options.isNetworkAccessAllowed = true
         options.resizeMode = .exact
         
-        let thumbnailSize = CGSize(width: 800, height: 800)
+        let thumbnailSize = CGSize(width: 640, height: 640) // same as Android previews
         
         imageManager.requestImage(
             for: asset,
