@@ -39,31 +39,16 @@ final class NativeWebRTCManager: NSObject {
     private let audioSession = AVAudioSession.sharedInstance()
     private var answerSetForPeer: Set<String> = []   // Guard: prevent duplicate answer processing
 
-    // ICE servers — public STUN servers used primarily for direct P2P connectivity.
-    // TURN relay is fallback ONLY when direct/STUN fails (symmetric NAT, firewall, network blockage).
-    // WebRTC ICE priority: host candidates > srflx (STUN) > relay (TURN)
-    private let iceServers: [RTCIceServer] = [
-        // Primary: our own STUN
-        RTCIceServer(urlStrings: [
-            "stun:turn.enclosuremessenger.com:3478"
-        ]),
-        // Fallback ONLY: TURN relay — used when direct P2P / STUN fails
-        // (e.g. symmetric NAT, corporate firewall, carrier-grade NAT)
-        RTCIceServer(
-            urlStrings: [
-                "turn:turn.enclosuremessenger.com:3478?transport=udp", // UDP
-                "turn:turn.enclosuremessenger.com:3478?transport=tcp", // TCP fallback
-                "turns:turn.enclosuremessenger.com:5349?transport=tcp" // TLS
-            ],
-            username: "efWBBHBEBKZEFW8XHM",
-            credential: "7Dn4xMUvLCGCnMBL"
-        )
-    ]
+    // ICE servers come from TurnCredentialsProvider (call-server API, cached, with a
+    // built-in fallback). STUN is used for direct P2P; TURN relay is fallback ONLY when
+    // direct/STUN fails. WebRTC ICE priority: host > srflx (STUN) > relay (TURN).
 
     // MARK: - Init
     /// isVideo: set true for video calls (uses .videoChat mode + speaker default)
     init(isVideo: Bool = false) {
         self.isVideoCall = isVideo
+        // Fetch TURN credentials while signaling runs, before any peer connection exists.
+        TurnCredentialsProvider.prefetch()
 
         // Tell WebRTC to use manual audio — required for CallKit integration.
         let rtcAudioSession = RTCAudioSession.sharedInstance()
@@ -224,7 +209,7 @@ final class NativeWebRTCManager: NSObject {
         }
 
         let config = RTCConfiguration()
-        config.iceServers = iceServers
+        config.iceServers = TurnCredentialsProvider.iceServers()
         // Note: GoogleWebRTC 1.0.136171 defaults to Plan B; Android M137 uses Unified Plan
         config.iceTransportPolicy = .all  // Use STUN/host first; TURN relay only as fallback
         config.continualGatheringPolicy = .gatherContinually

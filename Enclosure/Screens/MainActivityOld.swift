@@ -1922,6 +1922,7 @@ struct MainActivityOld: View {
         // Check if user is already authenticated - reuse existing session
         if let currentUser = Auth.auth().currentUser {
             print("✅ [MainActivityOld] User already authenticated, reusing session - UID: \(currentUser.uid)")
+            TurnCredentialsProvider.prefetch()
             return
         }
         
@@ -1935,6 +1936,7 @@ struct MainActivityOld: View {
             
             if let user = authResult?.user {
                 print("✅ [MainActivityOld] Guest authentication successful - UID: \(user.uid)")
+                TurnCredentialsProvider.prefetch()
             } else {
                 print("🚫 [MainActivityOld] Guest authentication failed - no user returned")
             }
