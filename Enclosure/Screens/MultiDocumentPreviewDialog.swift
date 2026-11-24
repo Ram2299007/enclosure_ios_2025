@@ -8,7 +8,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import QuickLook
-import FirebaseStorage
 import FirebaseDatabase
 
 struct MultiDocumentPreviewDialog: View {
@@ -478,7 +477,7 @@ struct MultiDocumentPreviewDialog: View {
     private func uploadDocumentToFirebase(data: Data, remoteFileName: String, mimeType: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = mimeType
         
         ref.putData(data, metadata: metadata) { _, error in

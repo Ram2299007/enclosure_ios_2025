@@ -8,7 +8,6 @@
 import SwiftUI
 import AVFoundation
 import Photos
-import FirebaseStorage
 
 struct GroupCameraGalleryView: View {
     let group: GroupModel
@@ -67,7 +66,7 @@ struct GroupCameraGalleryView: View {
         // Use GROUPCHAT constant and group.groupId for storage path
         let storagePath = "\(Constant.GROUPCHAT)/\(group.groupId)/\(remoteFileName)"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
         
         var bgTask: UIBackgroundTaskIdentifier = .invalid

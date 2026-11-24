@@ -9,7 +9,6 @@ import SwiftUI
 import AVFoundation
 import AVKit
 import Photos
-import FirebaseStorage
 import FirebaseDatabase
 
 // MARK: - Group Multi-Video Preview Dialog (matching MultiVideoPreviewDialog design)
@@ -766,7 +765,7 @@ struct GroupMultiVideoPreviewDialog: View {
         // Use GROUPCHAT constant and group.groupId for storage path
         let storagePath = "\(Constant.GROUPCHAT)/\(group.groupId)/\(remoteFileName)"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
         
         ref.putData(data, metadata: metadata) { _, error in
@@ -830,7 +829,7 @@ struct GroupMultiVideoPreviewDialog: View {
         // Use GROUPCHAT constant and group.groupId for storage path
         let storagePath = "\(Constant.GROUPCHAT)/\(group.groupId)/\(remoteFileName)"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "video/mp4"
         
         ref.putData(data, metadata: metadata) { _, error in

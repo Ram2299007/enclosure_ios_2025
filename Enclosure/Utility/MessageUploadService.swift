@@ -7,7 +7,6 @@
 
 import Foundation
 import FirebaseDatabase
-import FirebaseStorage
 import Alamofire
 import Security
 import CommonCrypto
@@ -17,7 +16,6 @@ class MessageUploadService {
     
     private let CREATE_INDIVIDUAL_CHATTING = Constant.baseURL + "create_individual_chatting"
     private let CREATE_GROUP_CHATTING = Constant.baseURL + "create_group_chatting"
-    private let storageReference = Storage.storage().reference().child(Constant.CHAT)
     
     private init() {}
     

@@ -8,7 +8,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import QuickLook
-import FirebaseStorage
 import FirebaseDatabase
 
 struct GroupMultiDocumentPreviewDialog: View {
@@ -510,7 +509,7 @@ struct GroupMultiDocumentPreviewDialog: View {
         // Use GROUPCHAT constant and group.groupId for storage path
         let storagePath = "\(Constant.GROUPCHAT)/\(group.groupId)/\(remoteFileName)"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = mimeType
         
         ref.putData(data, metadata: metadata) { _, error in

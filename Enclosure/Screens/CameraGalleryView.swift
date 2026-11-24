@@ -8,7 +8,6 @@
 import SwiftUI
 import AVFoundation
 import Photos
-import FirebaseStorage
 
 struct CameraGalleryView: View {
     let contact: UserActiveContactModel
@@ -66,7 +65,7 @@ struct CameraGalleryView: View {
     private func uploadImageFileToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
         
         var bgTask: UIBackgroundTaskIdentifier = .invalid

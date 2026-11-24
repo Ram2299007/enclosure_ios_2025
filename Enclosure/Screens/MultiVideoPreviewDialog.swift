@@ -9,7 +9,6 @@ import SwiftUI
 import AVFoundation
 import AVKit
 import Photos
-import FirebaseStorage
 import FirebaseDatabase
 
 // MARK: - Multi-Video Preview Dialog (matching MultiImagePreviewDialog design)
@@ -729,7 +728,7 @@ struct MultiVideoPreviewDialog: View {
     private func uploadThumbnailToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
         
         ref.putData(data, metadata: metadata) { _, error in
@@ -760,7 +759,7 @@ struct MultiVideoPreviewDialog: View {
     private func uploadVideoFileToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "video/mp4"
         
         ref.putData(data, metadata: metadata) { _, error in

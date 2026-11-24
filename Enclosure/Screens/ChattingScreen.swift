@@ -9,7 +9,6 @@ import SwiftUI
 import Photos
 import PhotosUI
 import FirebaseDatabase
-import FirebaseStorage
 import QuartzCore
 import UIKit
 import AVFoundation
@@ -6318,7 +6317,7 @@ struct ChattingScreen: View {
     private func uploadImageFileToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
         
         // Begin background task to avoid watchdog termination during uploads
@@ -6629,7 +6628,7 @@ struct ChattingScreen: View {
         // Use .m4a extension (iOS AAC format) - backend should handle both .mp3 and .m4a
         let storagePath = "\(Constant.CHAT)/\(senderId)_\(receiverUid)/\(modelId).m4a"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "audio/m4a"
         
         ref.putData(audioData, metadata: metadata) { metadata, error in

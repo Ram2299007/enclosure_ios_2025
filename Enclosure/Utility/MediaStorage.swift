@@ -1,6 +1,5 @@
 import Foundation
 import FirebaseAuth
-import FirebaseStorage
 import UniformTypeIdentifiers
 
 /// Chat media storage on Oracle Object Storage, with the same call shape as the
@@ -18,6 +17,11 @@ import UniformTypeIdentifiers
 /// Completion handlers run on the main queue, as Firebase's do.
 enum MediaStorage {
     static func reference() -> MediaStorageReference { MediaStorageReference(path: "") }
+}
+
+/// Upload options; only the MIME type is used.
+final class MediaStorageMetadata {
+    var contentType: String?
 }
 
 enum MediaStorageError: LocalizedError {
@@ -50,8 +54,8 @@ final class MediaStorageReference {
 
     /// Uploads `data`. `metadata.contentType` is used when set; otherwise it is inferred
     /// from the path's extension.
-    func putData(_ data: Data, metadata: StorageMetadata? = nil,
-                 completion: ((StorageMetadata?, Error?) -> Void)? = nil) {
+    func putData(_ data: Data, metadata: MediaStorageMetadata? = nil,
+                 completion: ((MediaStorageMetadata?, Error?) -> Void)? = nil) {
         let ext = Self.fileExtension(of: path)
         let contentType = metadata?.contentType
             ?? UTType(filenameExtension: ext)?.preferredMIMEType

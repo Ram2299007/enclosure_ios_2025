@@ -10,7 +10,6 @@ import UIKit
 import Photos
 import PhotosUI
 import AVFoundation
-import FirebaseStorage
 import FirebaseDatabase
 
 struct GroupChattingScreen: View {
@@ -2448,7 +2447,7 @@ struct GroupChattingScreen: View {
         // Use GROUPCHAT constant and group.groupId for storage path
         let storagePath = "\(Constant.GROUPCHAT)/\(group.groupId)/\(remoteFileName)"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
         
         var bgTask: UIBackgroundTaskIdentifier = .invalid
@@ -2481,7 +2480,7 @@ struct GroupChattingScreen: View {
                 }
                 
                 guard let url = url else {
-                    completion(.failure(NSError(domain: "FirebaseStorage", code: -1, userInfo: [NSLocalizedDescriptionKey: "Download URL missing"])))
+                    completion(.failure(NSError(domain: "MediaStorage", code: -1, userInfo: [NSLocalizedDescriptionKey: "Download URL missing"])))
                     return
                 }
                 
@@ -4163,7 +4162,7 @@ struct GroupChattingScreen: View {
         // Upload to Firebase Storage using GROUPCHAT path
         let storagePath = "\(Constant.GROUPCHAT)/\(groupId)/\(modelId).m4a"
         let ref = MediaStorage.reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "audio/m4a"
         
         ref.putData(audioData, metadata: metadata) { metadata, error in
