@@ -2447,7 +2447,7 @@ struct GroupChattingScreen: View {
     private func uploadGroupImageFileToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         // Use GROUPCHAT constant and group.groupId for storage path
         let storagePath = "\(Constant.GROUPCHAT)/\(group.groupId)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
+        let ref = MediaStorage.reference().child(storagePath)
         let metadata = StorageMetadata()
         metadata.contentType = "image/jpeg"
         
@@ -4162,7 +4162,7 @@ struct GroupChattingScreen: View {
         
         // Upload to Firebase Storage using GROUPCHAT path
         let storagePath = "\(Constant.GROUPCHAT)/\(groupId)/\(modelId).m4a"
-        let ref = Storage.storage().reference().child(storagePath)
+        let ref = MediaStorage.reference().child(storagePath)
         let metadata = StorageMetadata()
         metadata.contentType = "audio/m4a"
         

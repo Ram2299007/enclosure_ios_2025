@@ -728,7 +728,7 @@ struct MultiVideoPreviewDialog: View {
     // Note: Firebase Storage handles background uploads automatically, so we don't need background tasks
     private func uploadThumbnailToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
+        let ref = MediaStorage.reference().child(storagePath)
         let metadata = StorageMetadata()
         metadata.contentType = "image/jpeg"
         
@@ -759,7 +759,7 @@ struct MultiVideoPreviewDialog: View {
     // Video uploads can take minutes, which exceeds the 30-second background task limit
     private func uploadVideoFileToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
+        let ref = MediaStorage.reference().child(storagePath)
         let metadata = StorageMetadata()
         metadata.contentType = "video/mp4"
         

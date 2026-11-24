@@ -6317,7 +6317,7 @@ struct ChattingScreen: View {
     // Upload image data to Firebase Storage and return its download URL
     private func uploadImageFileToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
+        let ref = MediaStorage.reference().child(storagePath)
         let metadata = StorageMetadata()
         metadata.contentType = "image/jpeg"
         
@@ -6628,7 +6628,7 @@ struct ChattingScreen: View {
         // Upload to Firebase Storage
         // Use .m4a extension (iOS AAC format) - backend should handle both .mp3 and .m4a
         let storagePath = "\(Constant.CHAT)/\(senderId)_\(receiverUid)/\(modelId).m4a"
-        let ref = Storage.storage().reference().child(storagePath)
+        let ref = MediaStorage.reference().child(storagePath)
         let metadata = StorageMetadata()
         metadata.contentType = "audio/m4a"
         

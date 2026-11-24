@@ -509,7 +509,7 @@ struct GroupMultiDocumentPreviewDialog: View {
     private func uploadDocumentToFirebase(data: Data, remoteFileName: String, mimeType: String, completion: @escaping (Result<String, Error>) -> Void) {
         // Use GROUPCHAT constant and group.groupId for storage path
         let storagePath = "\(Constant.GROUPCHAT)/\(group.groupId)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
+        let ref = MediaStorage.reference().child(storagePath)
         let metadata = StorageMetadata()
         metadata.contentType = mimeType
         

@@ -477,7 +477,7 @@ struct MultiDocumentPreviewDialog: View {
     // Upload document to Firebase Storage
     private func uploadDocumentToFirebase(data: Data, remoteFileName: String, mimeType: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
+        let ref = MediaStorage.reference().child(storagePath)
         let metadata = StorageMetadata()
         metadata.contentType = mimeType
         
