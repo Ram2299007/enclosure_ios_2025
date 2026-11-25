@@ -122,3 +122,93 @@ final class MediaStorageReference {
         return ext.range(of: "^[a-z0-9]{1,8}$", options: .regularExpression) != nil ? ext : "bin"
     }
 }
+
+/// Media is deleted 30 days after upload, so a link forwarded on day 29 would break a day
+/// later for the new recipient. Before forwarding, ask the server for a link with a fresh
+/// 30 days (it copies media older than 15 days inside Object Storage; same as Android's
+/// MediaUploader.refreshLinkSync).
+enum MediaLinkRefresher {
+    static let linkPrefix = "https://turn.enclosuremessenger.com/m/"
+    private static let refreshURL = URL(string: "https://turn.enclosuremessenger.com/api/media/refresh")!
+
+    enum Outcome {
+        case link(String)   // fresh or unchanged link
+        case expired        // media already deleted
+    }
+
+    /// Error for a non-2xx download response; media links that are gone get a clear message.
+    static func httpError(_ response: URLResponse?, url: URL) -> Error? {
+        guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return nil }
+        if (http.statusCode == 404 || http.statusCode == 410) && url.absoluteString.hasPrefix(linkPrefix) {
+            return NSError(domain: "DownloadError", code: http.statusCode, userInfo: [
+                NSLocalizedDescriptionKey: "This media is no longer available (older than 30 days)"])
+        }
+        return NSError(domain: "DownloadError", code: http.statusCode, userInfo: [
+            NSLocalizedDescriptionKey: "Download failed (HTTP \(http.statusCode))"])
+    }
+
+    /// Non-media links and network problems give the link back unchanged.
+    /// Completion runs on the main queue.
+    static func refresh(_ link: String?, completion: @escaping (Outcome) -> Void) {
+        let done: (Outcome) -> Void = { outcome in DispatchQueue.main.async { completion(outcome) } }
+        guard let link = link, link.hasPrefix(linkPrefix),
+              var components = URLComponents(url: refreshURL, resolvingAgainstBaseURL: false) else {
+            return done(.link(link ?? ""))
+        }
+        guard let user = Auth.auth().currentUser else { return done(.link(link)) }
+        components.queryItems = [URLQueryItem(name: "url", value: link)]
+        user.getIDToken { token, _ in
+            guard let token = token, let url = components.url else { return done(.link(link)) }
+            var request = URLRequest(url: url, timeoutInterval: 20)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            URLSession.shared.dataTask(with: request) { data, response, _ in
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                if status == 410 { return done(.expired) }
+                guard status == 200, let data = data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let fresh = json["url"] as? String else { return done(.link(link)) }
+                done(.link(fresh))
+            }.resume()
+        }
+    }
+
+    /// Refreshes document, thumbnail and multi-image links of each message. Messages whose
+    /// main media has expired are dropped; `expired` counts them. Completion on main queue.
+    static func refreshForForward(_ messages: [ChatMessage],
+                                  completion: @escaping (_ refreshed: [ChatMessage], _ expired: Int) -> Void) {
+        var results = messages.map { Optional($0) }
+        let group = DispatchGroup()
+        for index in messages.indices {
+            let message = messages[index]
+            group.enter()
+            refresh(message.document) { outcome in
+                switch outcome {
+                case .expired: results[index] = nil
+                case .link(let link): results[index]?.document = link
+                }
+                group.leave()
+            }
+            if let thumb = message.thumbnail, thumb.hasPrefix(linkPrefix) {
+                group.enter()
+                refresh(thumb) { outcome in
+                    if case .link(let link) = outcome { results[index]?.thumbnail = link }
+                    group.leave()
+                }
+            }
+            for (i, item) in (message.selectionBunch ?? []).enumerated() where item.imgUrl.hasPrefix(linkPrefix) {
+                group.enter()
+                refresh(item.imgUrl) { outcome in
+                    switch outcome {
+                    case .expired: results[index] = nil
+                    case .link(let link): results[index]?.selectionBunch?[i].imgUrl = link
+                    }
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) {
+            let kept = results.compactMap { $0 }
+            completion(kept, messages.count - kept.count)
+        }
+    }
+}

@@ -4917,6 +4917,22 @@ struct ChattingScreen: View {
             Constant.showToast(message: "No messages or contacts to forward")
             return
         }
+        // Give forwarded media fresh links first (media is deleted 30 days after upload).
+        MediaLinkRefresher.refreshForForward(selectedMessagesForForward) { refreshed, expired in
+            if expired > 0 {
+                Constant.showToast(message: "Can't forward \(expired) item(s): media is older than 30 days")
+            }
+            selectedMessagesForForward = refreshed
+            guard !refreshed.isEmpty else {
+                exitMultiSelectMode()
+                return
+            }
+            performForwardMessagesToContacts(contacts: contacts)
+        }
+    }
+
+    private func performForwardMessagesToContacts(contacts: [UserActiveContactModel]) {
+        guard !selectedMessagesForForward.isEmpty, !contacts.isEmpty else { return }
         
         print("Forward: Forwarding \(selectedMessagesForForward.count) messages to \(contacts.count) contacts")
         

@@ -94,7 +94,9 @@ class BackgroundDownloadManager: NSObject {
         }
         
         // Create download task
-        let task = URLSession.shared.downloadTask(with: url) { tempURL, response, error in
+        let task = URLSession.shared.downloadTask(with: url) { tempURL, response, transportError in
+            // A 404/403 still "succeeds" at the transport level; don't save the error page as media.
+            let error = transportError ?? MediaLinkRefresher.httpError(response, url: url)
             if let error = error {
                 self.activeDownloads.removeValue(forKey: fileName)
                 self.downloadProgress.removeValue(forKey: fileName)
@@ -392,7 +394,9 @@ class BackgroundDownloadManager: NSObject {
         }
         
         // Create download task
-        let task = URLSession.shared.downloadTask(with: url) { tempURL, response, error in
+        let task = URLSession.shared.downloadTask(with: url) { tempURL, response, transportError in
+            // A 404/403 still "succeeds" at the transport level; don't save the error page as media.
+            let error = transportError ?? MediaLinkRefresher.httpError(response, url: url)
             if let error = error {
                 self.activeDownloads.removeValue(forKey: downloadKey)
                 self.downloadProgress.removeValue(forKey: downloadKey)
