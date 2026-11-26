@@ -774,6 +774,9 @@ struct ChattingScreen: View {
                 wasGalleryPickerOpenBeforeCamera = false
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .inboxUpdated)) { note in
+            applyInboxUpdate(note.userInfo)
+        }
         .onAppear {
             // Get receiverRoom (matching Android: receiverUid + uid)
             let receiverUid = contact.uid
@@ -3029,6 +3032,31 @@ struct ChattingScreen: View {
         print("📱 [fetchMessages] Fetching messages for room: \(receiverRoom)")
         
         if !initialLoadDone {
+            // #16: show the latest messages from the phone's own history right away
+            let localList = loadLocalMessages()
+            if !localList.isEmpty {
+                let ids = Set(localList.map { $0.id })
+                let oldest = localList.first?.timestamp ?? 0
+                DispatchQueue.main.async {
+                    self.messages = localList
+                    self.initiallyLoadedMessageIds = ids
+                    self.oldestInitialTimestamp = oldest
+                    self.lastTimestamp = oldest
+                    for message in localList {
+                        if let date = message.currentDate { self.uniqueDates.insert(date) }
+                    }
+                    self.updateEmptyState(isEmpty: false)
+                    self.isLoading = false
+                    self.initialLoadDone = true
+                    // Firebase still brings edits/reactions/deletes and messages from old app versions
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        self.attachFullListener(receiverRoom: receiverRoom)
+                    }
+                    listener?()
+                }
+                return
+            }
+
             // 🔹 Phase 1: Load last 10 messages ordered by timestamp (matching Android)
             print("📱 [fetchMessages] Phase 1: Initial load (last 10 messages by timestamp).")
             
@@ -3075,6 +3103,7 @@ struct ChattingScreen: View {
                         // Parse message from Firebase snapshot (matching Android child.getValue(messageModel.class))
                         if let messageDict = child.value as? [String: Any] {
                             if let model = self.parseMessageFromDict(messageDict, messageId: childKey) {
+                                self.persistLocal(messageDict, id: childKey)
                                 // Add Text, Image, Video, Document, and Contact datatype messages
                                 if model.dataType == Constant.Text || model.dataType == Constant.img || model.dataType == Constant.video || model.dataType == Constant.doc || model.dataType == Constant.contact || model.dataType == Constant.voiceAudio {
                                     tempList.append(model)
@@ -3333,11 +3362,18 @@ struct ChattingScreen: View {
         
         // Parse message from snapshot (matching Android dataSnapshot.getValue(messageModel.class))
         guard let messageDict = snapshot.value as? [String: Any],
-              var model = parseMessageFromDict(messageDict, messageId: key) else {
-            print("⚠️ [handleChildAdded] Failed to parse ChatMessage for key: \(key)")
+              let parsed = parseMessageFromDict(messageDict, messageId: key) else {
             return
         }
-        
+        persistLocal(messageDict, id: key)   // #16: keep every message we see in the phone's history
+        handleNewMessage(parsed)
+    }
+
+    /// Puts a new or replaced message on screen (from Firebase or from the inbox).
+    private func handleNewMessage(_ incoming: ChatMessage) {
+        var model = incoming
+        let key = model.id
+
         // Handle typing indicator messages separately
         if model.dataType == Constant.TYPEINDICATOR {
             // Only show typing indicator if it's from the other user (not ourselves)
@@ -3503,6 +3539,58 @@ struct ChattingScreen: View {
     }
     
     /// Parse message from Firebase dictionary (matching Android messageModel parsing)
+    // MARK: - #16 phone history (LocalMessageStore) and the message inbox
+
+    private static let shownDataTypes: Set<String> = [Constant.Text, Constant.img, Constant.video, Constant.doc, Constant.contact, Constant.voiceAudio]
+
+    /// Keep a copy of a message dictionary (Firebase/Android field names) in the phone's history.
+    private func persistLocal(_ dict: [String: Any], id: String) {
+        guard !id.isEmpty, id != "typing" else { return }
+        var d = dict
+        d["modelId"] = id
+        let from = d["uid"] as? String ?? ""
+        let ts = (d["timestamp"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000)
+        d["timestamp"] = ts
+        let status = from == Constant.SenderIdMy ? LocalMessageStore.statusSent : LocalMessageStore.statusReceived
+        let chat = contact.uid
+        DispatchQueue.global(qos: .utility).async {
+            LocalMessageStore.shared.put(chatUid: chat, modelId: id, fromUid: from, ts: ts, status: status, body: d)
+        }
+    }
+
+    /// Latest messages of this chat from the phone's history, oldest first.
+    private func loadLocalMessages(limit: Int = 30) -> [ChatMessage] {
+        let rows = LocalMessageStore.shared.page(chatUid: contact.uid, limit: limit)
+        return rows.compactMap { d -> ChatMessage? in
+            guard let id = d["modelId"] as? String, !id.isEmpty else { return nil }
+            return parseMessageFromDict(d, messageId: id)
+        }
+        .filter { Self.shownDataTypes.contains($0.dataType) }
+        .sorted { $0.timestamp < $1.timestamp }
+    }
+
+    /// InboxClient stored something for this chat: new messages, changed reactions, deletes.
+    private func applyInboxUpdate(_ info: [AnyHashable: Any]?) {
+        guard let info = info, let chats = info["chatUids"] as? [String], chats.contains(contact.uid) else { return }
+        let removed = Set(info["removed"] as? [String] ?? [])
+        if !removed.isEmpty {
+            messages.removeAll { removed.contains($0.id) }
+            updateEmptyState(isEmpty: messages.isEmpty)
+        }
+        let changed = Set(info["changed"] as? [String] ?? [])
+        let fresh = loadLocalMessages(limit: 100)
+        for m in fresh {
+            if let i = messages.firstIndex(where: { $0.id == m.id }) {
+                if changed.contains(m.id) {
+                    messages[i].emojiModel = m.emojiModel
+                    messages[i].emojiCount = m.emojiCount
+                }
+            } else if !removed.contains(m.id) {
+                handleNewMessage(m)
+            }
+        }
+    }
+
     private func parseMessageFromDict(_ dict: [String: Any], messageId: String) -> ChatMessage? {
         do {
             // Extract all fields matching Android messageModel structure
@@ -3715,6 +3803,7 @@ struct ChattingScreen: View {
                 // Parse message from snapshot
                 if let messageDict = child.value as? [String: Any],
                    let model = self.parseMessageFromDict(messageDict, messageId: childKey) {
+                    self.persistLocal(messageDict, id: childKey)
                     
                     // Add Text, Image, Video, Document, and Contact datatype messages
                     if model.dataType == Constant.Text || model.dataType == Constant.img || model.dataType == Constant.video || model.dataType == Constant.doc || model.dataType == Constant.contact {
