@@ -471,6 +471,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     // Handle app becoming active (when Share Extension opens app that's already running)
     func applicationDidBecomeActive(_ application: UIApplication) {
         NSLog("📤📤📤 [AppDelegate] applicationDidBecomeActive CALLED")
+        InboxClient.shared.start()   // #16: (re)connect to the message inbox when the app comes back
         print("📤 [AppDelegate] applicationDidBecomeActive CALLED")
         // Check for shared content when app becomes active
         // File container is fast - minimal delay needed

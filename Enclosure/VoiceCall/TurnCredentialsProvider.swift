@@ -1,3 +1,9 @@
+#if targetEnvironment(simulator)
+// WebRTC has no simulator build and calls are disabled there; keep callers compiling.
+enum TurnCredentialsProvider {
+    static func prefetch() {}
+}
+#else
 import Foundation
 import FirebaseAuth
 import WebRTC
@@ -102,3 +108,4 @@ enum TurnCredentialsProvider {
         return try? JSONDecoder().decode(CachedServer.self, from: data)
     }
 }
+#endif

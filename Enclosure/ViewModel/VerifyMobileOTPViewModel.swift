@@ -210,6 +210,7 @@ class VerifyMobileOTPViewModel: ObservableObject {
                             UserDefaults.standard.set(uid, forKey: Constant.UID_KEY)
                             UserDefaults.standard.set(fcmToken, forKey: Constant.FCM_TOKEN)
                             UserDefaults.standard.set(sessionToken, forKey: "SESSION_TOKEN")
+                            InboxClient.shared.start()   // #16: connect now that we have a session token
                             UserDefaults.standard.set(deviceTypeFromApi, forKey: Constant.DEVICE_TYPE_KEY)
                             self.errorMessage = nil
                             
