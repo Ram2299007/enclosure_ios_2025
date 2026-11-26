@@ -32,6 +32,7 @@ final class LocalMessageStore {
               PRIMARY KEY (chat_uid, model_id));
             CREATE INDEX IF NOT EXISTS messages_chat_ts ON messages(chat_uid, ts);
             CREATE INDEX IF NOT EXISTS messages_status ON messages(status);
+            CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, frame TEXT NOT NULL, created INTEGER NOT NULL);
             """)
     }
 
@@ -77,6 +78,31 @@ final class LocalMessageStore {
 
     func delete(chatUid: String, modelId: String) {
         queue.sync { run("DELETE FROM messages WHERE chat_uid=? AND model_id=?", [chatUid, modelId]) }
+    }
+
+    // MARK: - Events (reactions/deletes waiting for the server's "sent"; kept across restarts)
+
+    func addEvent(id: String, frame: String) {
+        queue.sync {
+            run("INSERT OR REPLACE INTO events (id, frame, created) VALUES (?,?,?)",
+                [id, frame, Int64(Date().timeIntervalSince1970 * 1000)])
+        }
+    }
+
+    func removeEvent(id: String) {
+        queue.sync { run("DELETE FROM events WHERE id=?", [id]) }
+    }
+
+    /// Frames not yet confirmed by the server, oldest first (drops ones older than 30 days).
+    func pendingEvents() -> [String] {
+        return queue.sync {
+            run("DELETE FROM events WHERE created<?", [Int64(Date().timeIntervalSince1970 * 1000) - 30 * 86_400_000])
+            var out: [String] = []
+            query("SELECT frame FROM events ORDER BY created LIMIT 500", []) { stmt in
+                if let f = sqlite3_column_text(stmt, 0) { out.append(String(cString: f)) }
+            }
+            return out
+        }
     }
 
     // MARK: - Reads

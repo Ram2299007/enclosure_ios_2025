@@ -19316,13 +19316,13 @@ struct MessageLongPressDialog: View {
                 let emojiCountStr = String(emojiList.count)
                 
                 // Update receiver room (matching Android emojiRef.setValue)
+                ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId, emojis: emojiList.map { ["name": $0.name, "emoji": $0.emoji] }, emojiCount: emojiCountStr) // #16c: before the Firebase write (no completion while offline)
                 database.child(emojiPath).setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] }) { error, _ in
                     if error == nil {
                         // Update emoji count (matching Android onCompleteListener)
                         database.child("\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
                         database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
                         database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-                        ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId, emojis: emojiList.isEmpty ? [["name": "", "emoji": ""]] : emojiList.map { ["name": $0.name, "emoji": $0.emoji] }, emojiCount: emojiCountStr) // #16c: phone history + inbox
                     }
                 }
             }

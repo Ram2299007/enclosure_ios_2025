@@ -26,7 +26,6 @@ final class InboxClient {
     private var connecting = false
     private var attempt = 0
     private var myUid = ""
-    private var eventOutbox: [String] = []
     private var pingTimer: DispatchSourceTimer?
 
     private init() {}
@@ -58,9 +57,10 @@ final class InboxClient {
         let id = "\(kind.prefix(2)):\(body["modelId"] as? String ?? ""):\(Int64(Date().timeIntervalSince1970 * 1000))"
         guard let frame = LocalMessageStore.json(["t": "send", "id": id, "to": to, "kind": kind, "body": body]) else { return }
         queue.async {
+            // Kept until the server answers "sent", so it survives the app being closed.
+            self.store.addEvent(id: id, frame: frame)
             self.connectIfNeeded()
             if self.isOpen, let task = self.task { task.send(.string(frame)) { _ in } }
-            else if self.eventOutbox.count < 500 { self.eventOutbox.append(frame) }
         }
     }
 
@@ -91,8 +91,7 @@ final class InboxClient {
                 for (modelId, to, body) in self.store.pending(myUid: self.myUid) {
                     self.sendFrame(modelId: modelId, to: to, body: body)
                 }
-                for frame in self.eventOutbox { t.send(.string(frame)) { _ in } }
-                self.eventOutbox.removeAll()
+                for frame in self.store.pendingEvents() { t.send(.string(frame)) { _ in } }
                 self.startPing(t)
                 NSLog("✅ [Inbox] Connected")
             }
@@ -157,7 +156,10 @@ final class InboxClient {
         guard let m = LocalMessageStore.dict(text) else { return }
         switch m["t"] as? String {
         case "sent":
-            if let id = m["id"] as? String { store.setStatus(modelId: id, status: LocalMessageStore.statusSent) }
+            if let id = m["id"] as? String {
+                if id.hasPrefix("re:") || id.hasPrefix("de:") { store.removeEvent(id: id) }
+                else { store.setStatus(modelId: id, status: LocalMessageStore.statusSent) }
+            }
         case "deliver":
             onDeliver(m["items"] as? [[String: Any]] ?? [])
         case "error":
