@@ -1,0 +1,238 @@
+import Foundation
+
+extension Notification.Name {
+    /// Posted after the local history changed. userInfo: "chatUids", "changed", "removed" ([String]).
+    static let inboxUpdated = Notification.Name("InboxClient.inboxUpdated")
+}
+
+/// The user's message inbox on the realtime server (roadmap #16, store-and-forward).
+/// Same protocol and behaviour as Android Utils/InboxClient:
+/// - sending: saved locally as pending, then sent; "sent" marks it stored on the server;
+///   pending messages are resent after every reconnect (the server ignores duplicates);
+/// - receiving: each item is stored locally first and only then acknowledged, after which
+///   the server deletes it; "delivered" receipts, reactions and deletes are applied too.
+/// Authenticated with the session token from OTP login (UserDefaults "SESSION_TOKEN").
+final class InboxClient {
+    static let shared = InboxClient()
+
+    private static let url = URL(string: "wss://turn.enclosuremessenger.com/ws/call")!
+    private let queue = DispatchQueue(label: "InboxClient")
+    private let session = URLSession(configuration: .default)
+    private let store = LocalMessageStore.shared
+
+    // queue state
+    private var task: URLSessionWebSocketTask?
+    private var isOpen = false
+    private var connecting = false
+    private var attempt = 0
+    private var myUid = ""
+    private var eventOutbox: [String] = []
+    private var pingTimer: DispatchSourceTimer?
+
+    private init() {}
+
+    /// Connect if logged in and not connected yet. Cheap to call often.
+    func start() {
+        queue.async { self.connectIfNeeded() }
+    }
+
+    /// Send a 1:1 message (its dictionary with Firebase/Android field names) through the inbox.
+    func sendMessage(_ body: [String: Any]) {
+        guard let modelId = body["modelId"] as? String, !modelId.isEmpty,
+              let to = body["receiverUid"] as? String, !to.isEmpty else { return }
+        var b = body
+        let ts = (b["timestamp"] as? Int64) ?? Int64(Date().timeIntervalSince1970 * 1000)
+        b["timestamp"] = ts
+        let from = b["uid"] as? String ?? ""
+        queue.async {
+            self.store.put(chatUid: to, modelId: modelId, fromUid: from, ts: ts,
+                           status: LocalMessageStore.statusPending, body: b)
+            self.connectIfNeeded()
+            if self.isOpen { self.sendFrame(modelId: modelId, to: to, body: b) }
+        }
+    }
+
+    /// Event about an existing message ("reaction" or "delete"); body must contain "modelId".
+    func sendEvent(to: String, kind: String, body: [String: Any]) {
+        guard !to.isEmpty else { return }
+        let id = "\(kind.prefix(2)):\(body["modelId"] as? String ?? ""):\(Int64(Date().timeIntervalSince1970 * 1000))"
+        guard let frame = LocalMessageStore.json(["t": "send", "id": id, "to": to, "kind": kind, "body": body]) else { return }
+        queue.async {
+            self.connectIfNeeded()
+            if self.isOpen, let task = self.task { task.send(.string(frame)) { _ in } }
+            else if self.eventOutbox.count < 500 { self.eventOutbox.append(frame) }
+        }
+    }
+
+    // MARK: - Connection (queue)
+
+    private func connectIfNeeded() {
+        guard !isOpen, !connecting else { return }
+        let token = UserDefaults.standard.string(forKey: "SESSION_TOKEN") ?? ""
+        myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        guard !token.isEmpty, !myUid.isEmpty else {
+            NSLog("⚠️ [Inbox] No session token yet (log in again to get one)")
+            return
+        }
+        connecting = true
+        var request = URLRequest(url: Self.url)
+        request.setValue(token, forHTTPHeaderField: "X-Enclosure-Session")
+        let t = session.webSocketTask(with: request)
+        task = t
+        t.resume()
+        // No "opened" callback: the first frame is the subscription.
+        t.send(.string("{\"t\":\"inbox\"}")) { [weak self] error in
+            self?.queue.async {
+                guard let self = self, t === self.task else { return }
+                if error != nil { self.lost(t); return }
+                self.connecting = false
+                self.isOpen = true
+                self.attempt = 0
+                for (modelId, to, body) in self.store.pending(myUid: self.myUid) {
+                    self.sendFrame(modelId: modelId, to: to, body: body)
+                }
+                for frame in self.eventOutbox { t.send(.string(frame)) { _ in } }
+                self.eventOutbox.removeAll()
+                self.startPing(t)
+                NSLog("✅ [Inbox] Connected")
+            }
+        }
+        receive(t)
+    }
+
+    private func receive(_ t: URLSessionWebSocketTask) {
+        t.receive { [weak self] result in
+            self?.queue.async {
+                guard let self = self, t === self.task else { return }
+                switch result {
+                case .success(let message):
+                    switch message {
+                    case .string(let s): self.onServerMessage(s)
+                    case .data(let d): if let s = String(data: d, encoding: .utf8) { self.onServerMessage(s) }
+                    @unknown default: break
+                    }
+                    self.receive(t)
+                case .failure:
+                    self.lost(t)
+                }
+            }
+        }
+    }
+
+    private func startPing(_ t: URLSessionWebSocketTask) {
+        pingTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 25, repeating: 25)
+        timer.setEventHandler { [weak self] in
+            t.sendPing { error in
+                guard error != nil else { return }
+                self?.queue.async { self?.lost(t) }
+            }
+        }
+        timer.resume()
+        pingTimer = timer
+    }
+
+    private func lost(_ t: URLSessionWebSocketTask) {
+        guard t === task else { return }
+        t.cancel(with: .goingAway, reason: nil)
+        task = nil
+        isOpen = false
+        connecting = false
+        pingTimer?.cancel()
+        pingTimer = nil
+        let delay = min(Double(1 << min(attempt, 4)), 15.0)
+        attempt += 1
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.connectIfNeeded() }
+    }
+
+    private func sendFrame(modelId: String, to: String, body: [String: Any]) {
+        guard let frame = LocalMessageStore.json(["t": "send", "id": modelId, "to": to, "kind": "msg", "body": body]) else { return }
+        task?.send(.string(frame)) { _ in }
+    }
+
+    // MARK: - Incoming (queue)
+
+    private func onServerMessage(_ text: String) {
+        guard let m = LocalMessageStore.dict(text) else { return }
+        switch m["t"] as? String {
+        case "sent":
+            if let id = m["id"] as? String { store.setStatus(modelId: id, status: LocalMessageStore.statusSent) }
+        case "deliver":
+            onDeliver(m["items"] as? [[String: Any]] ?? [])
+        case "error":
+            NSLog("⚠️ [Inbox] Server error: \(m["error"] ?? "?") \(m["id"] ?? "")")
+        default:
+            break
+        }
+    }
+
+    private func onDeliver(_ items: [[String: Any]]) {
+        var ack: [String] = []
+        var chats = Set<String>(), changed = Set<String>(), removed = Set<String>()
+        for it in items {
+            guard let id = it["id"] as? String else { continue }
+            let from = it["from"] as? String ?? ""
+            let kind = it["kind"] as? String ?? ""
+            let body = it["body"] as? [String: Any] ?? [:]
+            switch kind {
+            case "msg":
+                var ts = (body["timestamp"] as? NSNumber)?.int64Value ?? 0
+                if ts <= 0 { ts = (it["ts"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000) }
+                store.put(chatUid: from, modelId: id, fromUid: from, ts: ts,
+                          status: LocalMessageStore.statusReceived, body: body)
+                chats.insert(from)
+            case "delivered":
+                if let mid = body["id"] as? String { store.setStatus(modelId: mid, status: LocalMessageStore.statusDelivered) }
+            case "reaction":
+                let mid = body["modelId"] as? String ?? ""
+                let emojis = body["emojiModel"] as? [[String: String]] ?? []
+                if store.setReactions(chatUid: from, modelId: mid, emojiModel: emojis,
+                                      emojiCount: body["emojiCount"] as? String ?? "") {
+                    chats.insert(from); changed.insert(mid)
+                }
+            case "delete":
+                let mid = body["modelId"] as? String ?? ""
+                store.delete(chatUid: from, modelId: mid)
+                chats.insert(from); removed.insert(mid)
+            default:
+                break   // unknown kinds are acknowledged and ignored
+            }
+            ack.append(id)   // only after it is stored
+        }
+        if !ack.isEmpty, let frame = LocalMessageStore.json(["t": "ack", "ids": ack]) {
+            task?.send(.string(frame)) { _ in }
+        }
+        if !chats.isEmpty {
+            let info: [String: Any] = ["chatUids": Array(chats), "changed": Array(changed), "removed": Array(removed)]
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .inboxUpdated, object: nil, userInfo: info)
+            }
+            NSLog("📥 [Inbox] Stored \(items.count) item(s) for \(chats)")
+        }
+    }
+}
+
+/// Reactions and deletes on existing 1:1 messages (roadmap #16c), same as Android ChatSync.
+enum ChatSync {
+    /// Our reaction list for a message changed (the full list after the change).
+    static func reactionsChanged(otherUid: String, modelId: String, emojis: [[String: String]], emojiCount: String) {
+        guard !otherUid.isEmpty, !modelId.isEmpty else { return }
+        if LocalMessageStore.shared.setReactions(chatUid: otherUid, modelId: modelId, emojiModel: emojis, emojiCount: emojiCount) {
+            NotificationCenter.default.post(name: .inboxUpdated, object: nil,
+                                            userInfo: ["chatUids": [otherUid], "changed": [modelId], "removed": []])
+        }
+        InboxClient.shared.sendEvent(to: otherUid, kind: "reaction",
+                                     body: ["modelId": modelId, "emojiModel": emojis, "emojiCount": emojiCount])
+    }
+
+    static func deletedLocally(otherUid: String, modelId: String) {
+        LocalMessageStore.shared.delete(chatUid: otherUid, modelId: modelId)
+    }
+
+    /// We deleted our own message for everyone: the other person's phone removes it too.
+    static func deletedForEveryone(otherUid: String, modelId: String) {
+        deletedLocally(otherUid: otherUid, modelId: modelId)
+        InboxClient.shared.sendEvent(to: otherUid, kind: "delete", body: ["modelId": modelId])
+    }
+}

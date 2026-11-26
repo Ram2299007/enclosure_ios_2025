@@ -482,6 +482,11 @@ class MessageUploadService {
             print("⚠️ Sender and receiver are the same, using single path")
         }
         
+        // #16: also through the message inbox (store-and-forward, same as Android)
+        var inboxBody = modelToDictionary(model: model)
+        inboxBody["timestamp"] = Int64(Date().timeIntervalSince1970 * 1000)
+        InboxClient.shared.sendMessage(inboxBody)
+
         database.updateChildValues(updates) { error, _ in
             if let error = error {
                 print("🚫 Firebase sync failed: \(error.localizedDescription)")
@@ -1200,6 +1205,33 @@ class MessageUploadService {
     }
     
     // MARK: - Send Group Notification API (matching Android end_notification_api_group)
+    /// One inbox message per member, shaped like the backend's 1:1 copy (receiverUid = member).
+    private func sendGroupToMembersThroughInbox(model: GroupChatMessage, userName: String, groupMembers: [[String: Any]]) {
+        var base: [String: Any] = [
+            "uid": model.uid, "message": model.message, "time": model.time, "document": model.document,
+            "dataType": model.dataType, "extension": model.fileExtension ?? "", "name": model.name ?? "",
+            "phone": model.phone ?? "", "micPhoto": model.micPhoto ?? "", "miceTiming": model.miceTiming ?? "",
+            "userName": userName, "replytextData": "", "replyKey": "", "replyType": "", "replyOldData": "",
+            "replyCrtPostion": "", "modelId": model.id, "forwaredKey": "", "groupName": "",
+            "docSize": model.docSize ?? "", "fileName": model.fileName ?? "", "thumbnail": model.thumbnail ?? "",
+            "fileNameThumbnail": model.fileNameThumbnail ?? "", "caption": model.caption ?? "", "notification": 1,
+            "currentDate": model.currentDate ?? "", "emojiCount": "", "emojiModel": [["name": "", "emoji": ""]],
+            "imageWidth": model.imageWidth ?? "", "imageHeight": model.imageHeight ?? "",
+            "aspectRatio": model.aspectRatio ?? "", "selectionCount": model.selectionCount ?? "1",
+            "receiverLoader": 0, "timestamp": Int64(Date().timeIntervalSince1970 * 1000)
+        ]
+        if let bunch = model.selectionBunch, !bunch.isEmpty {
+            base["selectionBunch"] = bunch.map { ["imgUrl": $0.imgUrl, "fileName": $0.fileName] }
+        }
+        for member in groupMembers {
+            let friendId = member["friend_id"].map { "\($0)" } ?? ""
+            guard !friendId.isEmpty, friendId != model.uid else { continue }
+            var copy = base
+            copy["receiverUid"] = friendId
+            InboxClient.shared.sendMessage(copy)
+        }
+    }
+
     private func sendGroupNotificationAPI(
         model: GroupChatMessage,
         userFTokenKey: String,
@@ -1320,6 +1352,10 @@ class MessageUploadService {
         } else {
             requestJson["selectionBunch"] = []
         }
+
+        // #16d: the backend copies a group message into each member's 1:1 chat (Firebase);
+        // send the same 1:1 message to each member through the inbox as well.
+        sendGroupToMembersThroughInbox(model: model, userName: userName, groupMembers: groupMembers)
         
         print("📲 [GROUP_NOTIFICATION] Request JSON for modelId: \(model.id)")
         print("📲 [GROUP_NOTIFICATION] Group members count: \(groupMembers.count)")

@@ -36,6 +36,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // Set notification center delegate to handle interactions
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
         NSLog("📱 [AppDelegate] NotificationDelegate set")
+
+        // #16: connect to the message inbox (no-op until the user has a session token)
+        InboxClient.shared.start()
         
         // Check if app was launched from remote notification (when app is terminated and user taps notification)
         if let remoteNotification = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
@@ -186,6 +189,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // CRITICAL: Use NSLog to ensure logs appear in Console.app even if Xcode console doesn't show them
         NSLog("🚨🚨🚨 [FCM] ============================================")
         NSLog("🚨 [FCM] NOTIFICATION RECEIVED IN APPDELEGATE!!!")
+        // #16: fetch waiting messages from the inbox so they are stored on the phone
+        InboxClient.shared.start()
         NSLog("🚨 [FCM] App State: \(application.applicationState.rawValue) (0=active, 1=inactive, 2=background)")
         NSLog("🚨🚨🚨 [FCM] ============================================")
         

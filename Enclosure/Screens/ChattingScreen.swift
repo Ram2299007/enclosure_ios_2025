@@ -4767,6 +4767,12 @@ struct ChattingScreen: View {
         
         // Delete from Firebase (matching Android delete functionality)
         if totalHours <= 24 {
+            // #16c: phone history + inbox (only our own message is deleted for the other person)
+            if message.uid == Constant.SenderIdMy {
+                ChatSync.deletedForEveryone(otherUid: contact.uid, modelId: message.id)
+            } else {
+                ChatSync.deletedLocally(otherUid: contact.uid, modelId: message.id)
+            }
             // Message is less than 24 hours old - delete from both rooms
             print("🔴 [deleteMessage] Message is less than 24 hours old, deleting from both rooms")
             
@@ -4813,6 +4819,7 @@ struct ChattingScreen: View {
             }
         } else {
             // Message is older than 24 hours - only delete from receiver room
+            ChatSync.deletedLocally(otherUid: contact.uid, modelId: message.id) // #16c
             print("🔴 [deleteMessage] Message is older than 24 hours, deleting from receiver room only")
             
             database.child(Constant.CHAT).child(receiverRoom).child(message.id).removeValue { error, _ in
@@ -19257,6 +19264,7 @@ struct MessageLongPressDialog: View {
             // Update sender room
             database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
             database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
+            ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId, emojis: emojiList.isEmpty ? [["name": "", "emoji": ""]] : emojiList.map { ["name": $0.name, "emoji": $0.emoji] }, emojiCount: emojiCountStr) // #16c: phone history + inbox
             
             // TODO: Send notification (matching Android Webservice.create_individual_chattingForEmojiReact)
         }
@@ -19314,6 +19322,7 @@ struct MessageLongPressDialog: View {
                         database.child("\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
                         database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
                         database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
+                        ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId, emojis: emojiList.isEmpty ? [["name": "", "emoji": ""]] : emojiList.map { ["name": $0.name, "emoji": $0.emoji] }, emojiCount: emojiCountStr) // #16c: phone history + inbox
                     }
                 }
             }
@@ -19361,6 +19370,7 @@ struct MessageLongPressDialog: View {
             // Update emoji count
             database.child("\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
             database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
+            ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId, emojis: emojiList.isEmpty ? [["name": "", "emoji": ""]] : emojiList.map { ["name": $0.name, "emoji": $0.emoji] }, emojiCount: emojiCountStr) // #16c: phone history + inbox
         }
     }
     
