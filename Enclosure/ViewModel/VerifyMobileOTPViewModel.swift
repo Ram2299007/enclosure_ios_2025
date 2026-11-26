@@ -194,6 +194,8 @@ class VerifyMobileOTPViewModel: ObservableObject {
                         let phone = firstObject["mobile_no"] as? String ?? ""
                         let fcmToken = firstObject["f_token"] as? String ?? ""
                         let deviceTypeFromApi = firstObject["device_type"] as? String ?? "2"
+                        // Signed token that proves this user to the realtime server (inbox).
+                        let sessionToken = firstObject["session_token"] as? String ?? ""
 
                         DispatchQueue.main.async {
                             // ✅ Start Loader immediately (matching Android - no delay)
@@ -207,6 +209,7 @@ class VerifyMobileOTPViewModel: ObservableObject {
                             UserDefaults.standard.set(phone, forKey: Constant.PHONE_NUMBERKEY)
                             UserDefaults.standard.set(uid, forKey: Constant.UID_KEY)
                             UserDefaults.standard.set(fcmToken, forKey: Constant.FCM_TOKEN)
+                            UserDefaults.standard.set(sessionToken, forKey: "SESSION_TOKEN")
                             UserDefaults.standard.set(deviceTypeFromApi, forKey: Constant.DEVICE_TYPE_KEY)
                             self.errorMessage = nil
                             
