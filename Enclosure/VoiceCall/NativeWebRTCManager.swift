@@ -334,9 +334,11 @@ final class NativeWebRTCManager: NSObject {
             NSLog("⚠️ [NativeWebRTC] No peer connection for answer from: \(peerId)")
             return
         }
-        // Guard: only set answer once per peer (Firebase may deliver duplicates)
-        guard !answerSetForPeer.contains(peerId) else {
-            NSLog("⚠️ [NativeWebRTC] Ignoring duplicate answer from: \(peerId) — already set")
+        // An answer only fits while our offer is outstanding. This drops duplicates but still
+        // accepts the answer to an ICE-restart offer (a per-peer "answered once" flag used to
+        // throw those away, so a call could never recover after a network drop).
+        guard pc.signalingState == .haveLocalOffer, !answerSetForPeer.contains(peerId) else {
+            NSLog("⚠️ [NativeWebRTC] Ignoring answer from: \(peerId) (state \(pc.signalingState.rawValue))")
             return
         }
         answerSetForPeer.insert(peerId)
@@ -413,6 +415,7 @@ final class NativeWebRTCManager: NSObject {
         }
 
         NSLog("🔄 [NativeWebRTC] ICE restart for peer: \(peerId)")
+        answerSetForPeer.remove(peerId)   // a new offer is outstanding; its answer must be applied
         var mandatory = ["IceRestart": "true", "OfferToReceiveAudio": "true"]
         if localVideoTrack != nil { mandatory["OfferToReceiveVideo"] = "true" }
         let constraints = RTCMediaConstraints(mandatoryConstraints: mandatory, optionalConstraints: nil)
