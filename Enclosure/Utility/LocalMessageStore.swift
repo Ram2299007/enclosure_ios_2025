@@ -107,6 +107,17 @@ final class LocalMessageStore {
 
     // MARK: - Reads
 
+    /// The chat a message belongs to, or nil.
+    func chatOf(modelId: String) -> String? {
+        return queue.sync {
+            var chat: String?
+            query("SELECT chat_uid FROM messages WHERE model_id=? LIMIT 1", [modelId]) { stmt in
+                if let c = sqlite3_column_text(stmt, 0) { chat = String(cString: c) }
+            }
+            return chat
+        }
+    }
+
     /// Our messages the server hasn't confirmed yet: (modelId, chatUid, body).
     func pending(myUid: String) -> [(String, String, [String: Any])] {
         return queue.sync {
@@ -125,9 +136,13 @@ final class LocalMessageStore {
     func page(chatUid: String, beforeTs: Int64 = Int64.max, limit: Int = 30) -> [[String: Any]] {
         return queue.sync {
             var out: [[String: Any]] = []
-            query("SELECT body FROM messages WHERE chat_uid=? AND ts<? ORDER BY ts DESC LIMIT ?",
+            query("SELECT body, status FROM messages WHERE chat_uid=? AND ts<? ORDER BY ts DESC LIMIT ?",
                   [chatUid, beforeTs, limit]) { stmt in
-                if let b = sqlite3_column_text(stmt, 0), let d = Self.dict(String(cString: b)) { out.append(d) }
+                if let b = sqlite3_column_text(stmt, 0), var d = Self.dict(String(cString: b)) {
+                    // Once the server has it, our message is no longer "sending" (stops the progress)
+                    if sqlite3_column_int(stmt, 1) != Int32(Self.statusPending) { d["receiverLoader"] = 1 }
+                    out.append(d)
+                }
             }
             return out
         }

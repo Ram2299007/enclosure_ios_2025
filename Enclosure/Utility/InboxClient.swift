@@ -158,7 +158,10 @@ final class InboxClient {
         case "sent":
             if let id = m["id"] as? String {
                 if id.hasPrefix("re:") || id.hasPrefix("de:") { store.removeEvent(id: id) }
-                else { store.setStatus(modelId: id, status: LocalMessageStore.statusSent) }
+                else {
+                    store.setStatus(modelId: id, status: LocalMessageStore.statusSent)
+                    onSent(id)
+                }
             }
         case "deliver":
             onDeliver(m["items"] as? [[String: Any]] ?? [])
@@ -166,6 +169,16 @@ final class InboxClient {
             NSLog("⚠️ [Inbox] Server error: \(m["error"] ?? "?") \(m["id"] ?? "")")
         default:
             break
+        }
+    }
+
+    /// The server has our message: no longer pending; the open chat stops its progress.
+    private func onSent(_ modelId: String) {
+        guard let chat = store.chatOf(modelId: modelId) else { return }
+        _ = DatabaseHelper.shared.removePendingMessage(modelId: modelId, receiverUid: chat)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .inboxUpdated, object: nil,
+                                            userInfo: ["chatUids": [chat], "sent": [modelId]])
         }
     }
 
