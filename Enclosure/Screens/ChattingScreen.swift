@@ -117,10 +117,7 @@ struct ChattingScreen: View {
     // Typing indicator state (matching Android)
     @State private var isTyping: Bool = false
     @State private var typingRunnable: DispatchWorkItem? = nil
-    @State private var typingListenerHandle: DatabaseHandle? = nil
-    @State private var typingRef: DatabaseReference? = nil
-    @State private var typingListenerHandle2: DatabaseHandle? = nil // Alternative room listener
-    @State private var typingRef2: DatabaseReference? = nil // Alternative room reference
+    @State private var typingChannel: TypingChannel? = nil   // "typing..." over our WebSocket server
     
     // MARK: - Errors
     private enum MultiImageUploadError: Error {
@@ -3260,82 +3257,37 @@ struct ChattingScreen: View {
     
     /// Setup typing indicator listener (matching Android setupTypingListener)
     private func setupTypingIndicatorListener(receiverRoom: String) {
-        let database = Database.database().reference()
+        typingChannel?.stop()
         let receiverUid = contact.uid
         let senderId = Constant.SenderIdMy
-        
-        // Check both possible room combinations (matching Android behavior)
-        // Room 1: receiverUid + senderId (where sender saves typing indicator)
-        // Room 2: senderId + receiverUid (alternative room)
-        let room1 = receiverUid + senderId
-        let room2 = senderId + receiverUid
-        
-        print("🔍 [TypingIndicator] Setting up listener for rooms:")
-        print("   Room 1: \(room1)")
-        print("   Room 2: \(room2)")
-        print("   Current receiverRoom: \(receiverRoom)")
-        
-        // Listen to the room where the sender saves typing (receiverUid + senderId)
-        // This is the room where messages from sender to receiver are stored
-        let typingPath = "\(Constant.CHAT)/\(room1)/typing"
-        
-        typingRef = database.child(typingPath)
-        
-        // Listen for typing indicator changes
-        typingListenerHandle = typingRef?.observe(.value) { snapshot in
-            print("🔔 [TypingIndicator] Listener triggered - exists: \(snapshot.exists())")
-            if snapshot.exists(), let typingDict = snapshot.value as? [String: Any] {
-                print("📥 [TypingIndicator] Received typing data: \(typingDict.keys)")
-                // Parse typing indicator message
-                if let typingMessage = self.parseMessageFromDict(typingDict, messageId: "typing") {
-                    print("✅ [TypingIndicator] Parsed typing message - uid: \(typingMessage.uid), my uid: \(Constant.SenderIdMy)")
-                    // Only show typing indicator if it's from the other user (not ourselves)
-                    if typingMessage.uid != Constant.SenderIdMy {
-                        print("✅ [TypingIndicator] Adding typing indicator to message list")
-                        DispatchQueue.main.async {
-                            self.addTypingIndicatorToMessageList(typingMessage: typingMessage)
-                        }
-                    } else {
-                        print("⚠️ [TypingIndicator] Ignoring typing indicator from self")
-                    }
-                } else {
-                    print("🚫 [TypingIndicator] Failed to parse typing message from dict")
-                }
+        guard !receiverUid.isEmpty, !senderId.isEmpty else { return }
+        let myName = UserDefaults.standard.string(forKey: Constant.full_name) ?? ""
+        let channel = TypingChannel(myUid: senderId, myName: myName, otherUid: receiverUid) { uid, name, typing in
+            if typing {
+                self.addTypingIndicatorToMessageList(typingMessage: self.makeTypingMessage(uid: uid, name: name))
             } else {
-                // Typing indicator removed - remove from message list
-                print("🗑️ [TypingIndicator] Typing indicator removed from Firebase")
-                DispatchQueue.main.async {
-                    self.removeTypingIndicatorFromMessageList()
-                }
+                self.removeTypingIndicatorFromMessageList()
             }
         }
-        
-        print("✅ [TypingIndicator] Listener setup complete for path: \(typingPath)")
-        
-        // Also listen to alternative room path (in case messages are stored there)
-        let typingPath2 = "\(Constant.CHAT)/\(room2)/typing"
-        typingRef2 = database.child(typingPath2)
-        
-        typingListenerHandle2 = typingRef2?.observe(.value) { snapshot in
-            print("🔔 [TypingIndicator] Alternative listener triggered - exists: \(snapshot.exists())")
-            if snapshot.exists(), let typingDict = snapshot.value as? [String: Any] {
-                print("📥 [TypingIndicator] Received typing data from alternative room: \(typingDict.keys)")
-                if let typingMessage = self.parseMessageFromDict(typingDict, messageId: "typing") {
-                    if typingMessage.uid != Constant.SenderIdMy {
-                        print("✅ [TypingIndicator] Adding typing indicator from alternative room")
-                        DispatchQueue.main.async {
-                            self.addTypingIndicatorToMessageList(typingMessage: typingMessage)
-                        }
-                    }
-                }
-            } else {
-                DispatchQueue.main.async {
-                    self.removeTypingIndicatorFromMessageList()
-                }
-            }
-        }
-        
-        print("✅ [TypingIndicator] Alternative listener setup complete for path: \(typingPath2)")
+        typingChannel = channel
+        channel.start()
+    }
+
+    /// The list row for "typing...": a ChatMessage with dataType typingIndicator.
+    private func makeTypingMessage(uid: String, name: String) -> ChatMessage {
+        let dateFormatter = DateFormatter()
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        return ChatMessage(
+            id: "typing_indicator_\(uid)", uid: uid, message: "", time: "", document: "",
+            dataType: Constant.TYPEINDICATOR, fileExtension: nil, name: nil, phone: nil,
+            micPhoto: nil, miceTiming: nil, userName: name, receiverId: Constant.SenderIdMy,
+            replytextData: nil, replyKey: nil, replyType: nil, replyOldData: nil, replyCrtPostion: nil,
+            forwaredKey: nil, groupName: nil, docSize: nil, fileName: nil, thumbnail: nil,
+            fileNameThumbnail: nil, caption: nil, notification: 1,
+            currentDate: dateFormatter.string(from: Date()),
+            emojiModel: [EmojiModel(name: "", emoji: "")], emojiCount: nil,
+            timestamp: Date().timeIntervalSince1970, imageWidth: nil, imageHeight: nil,
+            aspectRatio: nil, selectionCount: "1", selectionBunch: nil, receiverLoader: 0)
     }
     
     /// Add typing indicator to message list (matching Android addTypingIndicatorToMessageList)
@@ -3682,24 +3634,10 @@ struct ChattingScreen: View {
         fullListenerQuery = nil
         fullListenerAttached = false
         
-        // Remove typing indicator listener (matching Android cleanupTypingListener)
-        if let handle = typingListenerHandle, let ref = typingRef {
-            ref.removeObserver(withHandle: handle)
-            typingListenerHandle = nil
-            typingRef = nil
-            print("📱 [removeFirebaseListeners] Removed typing indicator listener")
-        }
-        
-        // Remove alternative typing indicator listener
-        if let handle = typingListenerHandle2, let ref = typingRef2 {
-            ref.removeObserver(withHandle: handle)
-            typingListenerHandle2 = nil
-            typingRef2 = nil
-            print("📱 [removeFirebaseListeners] Removed alternative typing indicator listener")
-        }
-        
-        // Clear typing status before cleanup
+        // Clear our "typing" and leave the typing room
         clearTypingStatus()
+        typingChannel?.stop()
+        typingChannel = nil
         
         // Remove typing indicator from message list
         removeTypingIndicatorFromMessageList()
@@ -4256,281 +4194,22 @@ struct ChattingScreen: View {
     
     /// Clear typing status in Firebase (matching Android clearTypingStatus)
     private func clearTypingStatus() {
-        print("🧹 [TypingIndicator] clearTypingStatus CALLED")
-        print("   current isTyping state: \(isTyping)")
-        print("   typingRunnable is nil: \(typingRunnable == nil)")
-        
-        do {
-            let receiverUid = contact.uid
-            let senderId = Constant.SenderIdMy
-            
-            print("🧹 [TypingIndicator] clearTypingStatus - receiverUid: '\(receiverUid)', senderId: '\(senderId)'")
-            
-            guard !receiverUid.isEmpty && !senderId.isEmpty else {
-                print("⚠️ [TypingIndicator] clearTypingStatus: Missing receiverUid or senderId")
-                return
-            }
-            
-            // Cancel pending runnable
-            if typingRunnable != nil {
-                print("🧹 [TypingIndicator] Cancelling existing typingRunnable")
-                typingRunnable?.cancel()
-                typingRunnable = nil
-                print("🧹 [TypingIndicator] typingRunnable cancelled and set to nil")
-            } else {
-                print("🧹 [TypingIndicator] No typingRunnable to cancel (already nil)")
-            }
-            
-            // Remove typing indicator from Firebase only if currently typing
-            if isTyping {
-                print("🧹 [TypingIndicator] isTyping is true, removing from Firebase")
-                let receiverRoom = receiverUid + senderId
-                let database = Database.database().reference()
-                let typingRef = database.child(Constant.CHAT).child(receiverRoom).child("typing")
-                
-                print("🧹 [TypingIndicator] Removing typing indicator from Firebase path: \(typingRef)")
-                
-                // Remove typing indicator messageModel from Firebase
-                typingRef.removeValue { error, _ in
-                    if let error = error {
-                        print("🚫 [TypingIndicator] Error removing typing indicator: \(error.localizedDescription)")
-                    } else {
-                        DispatchQueue.main.async {
-                            self.isTyping = false
-                            print("✅ [TypingIndicator] Typing indicator removed from Firebase at path: \(typingRef)")
-                            print("✅ [TypingIndicator] isTyping set to FALSE")
-                        }
-                    }
-                }
-            } else {
-                print("🧹 [TypingIndicator] isTyping is false, skipping Firebase removal")
-            }
-        } catch {
-            print("🚫 [TypingIndicator] Error clearing typing status: \(error.localizedDescription)")
-        }
+        typingRunnable?.cancel()
+        typingRunnable = nil
+        if isTyping { typingChannel?.setLocalTyping(false) }
+        isTyping = false
     }
     
     /// Update typing status in Firebase (matching Android updateTypingStatus)
     private func updateTypingStatus(_ typing: Bool) {
-        print("📝 [TypingIndicator] updateTypingStatus CALLED")
-        print("   typing parameter: \(typing)")
-        print("   current isTyping state: \(isTyping)")
-        print("   typingRunnable is nil: \(typingRunnable == nil)")
-        
-        do {
-            let receiverUid = contact.uid
-            let senderId = Constant.SenderIdMy
-            
-            print("📝 [TypingIndicator] updateTypingStatus - receiverUid: '\(receiverUid)', senderId: '\(senderId)'")
-            
-            guard !receiverUid.isEmpty && !senderId.isEmpty else {
-                print("⚠️ [TypingIndicator] updateTypingStatus: Missing receiverUid or senderId")
-                return
-            }
-            
-            // Path: chats/{receiverRoom}/typing (store as messageModel structure)
-            // receiverRoom = receiverUid + senderId
-            let receiverRoom = receiverUid + senderId
-            let database = Database.database().reference()
-            let typingRef = database.child(Constant.CHAT).child(receiverRoom).child("typing")
-            
-            if typing {
-                print("📝 [TypingIndicator] Typing is TRUE - processing typing indicator update")
-                
-                // Cancel previous runnable if user is still typing (reset timer on every keystroke)
-                if typingRunnable != nil {
-                    print("📝 [TypingIndicator] Cancelling previous typingRunnable (user still typing)")
-                    typingRunnable?.cancel()
-                    typingRunnable = nil
-                    print("📝 [TypingIndicator] Previous typingRunnable cancelled")
-                } else {
-                    print("📝 [TypingIndicator] No previous typingRunnable to cancel")
-                }
-                
-                // Always update typing indicator on every keystroke (matching Android real-time behavior)
-                // Update timestamp to show continuous typing activity
-                print("💾 [TypingIndicator] SENDER: Updating typing indicator to Firebase (every keystroke)")
-                print("   senderId: \(senderId)")
-                print("   receiverUid: \(receiverUid)")
-                print("   receiverRoom: \(receiverRoom)")
-                print("   Path: \(typingRef)")
-                print("   current isTyping before update: \(isTyping)")
-                
-                // Create typing indicator messageModel
-                let emojiModels: [EmojiModel] = [EmojiModel(name: "", emoji: "")]
-                
-                // Get current date (matching Android Constant.getCurrentDate())
-                let dateFormatter = DateFormatter()
-                dateFormatter.dateFormat = "yyyy-MM-dd"
-                var typingDate = dateFormatter.string(from: Date())
-                
-                // Ensure clean date without colon prefix (matching Android)
-                if typingDate.hasPrefix(":") {
-                    typingDate = String(typingDate.dropFirst()).trimmingCharacters(in: .whitespaces)
-                    print("⚠️ [TypingIndicator] Removed leading colon from typing indicator date: \(typingDate)")
-                }
-                
-                // Get user name from UserDefaults
-                let userName = UserDefaults.standard.string(forKey: Constant.full_name) ?? ""
-                
-                // Always use current timestamp to show continuous typing
-                let currentTimestamp = Date().timeIntervalSince1970
-                
-                let typingMessage = ChatMessage(
-                    id: "typing_indicator_\(senderId)",
-                    uid: senderId,
-                    message: "",
-                    time: "",
-                    document: "",
-                    dataType: Constant.TYPEINDICATOR,
-                    fileExtension: nil,
-                    name: nil,
-                    phone: nil,
-                    micPhoto: nil,
-                    miceTiming: nil,
-                    userName: userName,
-                    receiverId: receiverUid,
-                    replytextData: nil,
-                    replyKey: nil,
-                    replyType: nil,
-                    replyOldData: nil,
-                    replyCrtPostion: nil,
-                    forwaredKey: nil,
-                    groupName: nil,
-                    docSize: nil,
-                    fileName: nil,
-                    thumbnail: nil,
-                    fileNameThumbnail: nil,
-                    caption: nil,
-                    notification: 1,
-                    currentDate: typingDate,
-                    emojiModel: emojiModels,
-                    emojiCount: nil,
-                    timestamp: currentTimestamp, // Always update timestamp on every keystroke
-                    imageWidth: nil,
-                    imageHeight: nil,
-                    aspectRatio: nil,
-                    selectionCount: "1",
-                    selectionBunch: nil,
-                    receiverLoader: 0
-                )
-                
-                // Convert to dictionary for Firebase (matching Android modelToDictionary)
-                var typingDict: [String: Any] = [:]
-                typingDict["uid"] = typingMessage.uid
-                typingDict["message"] = typingMessage.message
-                typingDict["time"] = typingMessage.time
-                typingDict["document"] = typingMessage.document
-                typingDict["dataType"] = typingMessage.dataType
-                typingDict["extension"] = typingMessage.fileExtension ?? ""
-                typingDict["name"] = typingMessage.name ?? ""
-                typingDict["phone"] = typingMessage.phone ?? ""
-                typingDict["micPhoto"] = typingMessage.micPhoto ?? ""
-                typingDict["miceTiming"] = typingMessage.miceTiming ?? ""
-                typingDict["userName"] = typingMessage.userName ?? ""
-                typingDict["replytextData"] = typingMessage.replytextData ?? ""
-                typingDict["replyKey"] = typingMessage.replyKey ?? ""
-                typingDict["replyType"] = typingMessage.replyType ?? ""
-                typingDict["replyOldData"] = typingMessage.replyOldData ?? ""
-                typingDict["replyCrtPostion"] = typingMessage.replyCrtPostion ?? ""
-                typingDict["modelId"] = typingMessage.id
-                typingDict["receiverUid"] = typingMessage.receiverId
-                typingDict["forwaredKey"] = typingMessage.forwaredKey ?? ""
-                typingDict["groupName"] = typingMessage.groupName ?? ""
-                typingDict["docSize"] = typingMessage.docSize ?? ""
-                typingDict["fileName"] = typingMessage.fileName ?? ""
-                typingDict["thumbnail"] = typingMessage.thumbnail ?? ""
-                typingDict["fileNameThumbnail"] = typingMessage.fileNameThumbnail ?? ""
-                typingDict["caption"] = typingMessage.caption ?? ""
-                typingDict["notification"] = typingMessage.notification
-                typingDict["currentDate"] = typingMessage.currentDate ?? ""
-                typingDict["emojiCount"] = typingMessage.emojiCount ?? ""
-                typingDict["imageWidth"] = typingMessage.imageWidth ?? ""
-                typingDict["imageHeight"] = typingMessage.imageHeight ?? ""
-                typingDict["aspectRatio"] = typingMessage.aspectRatio ?? ""
-                typingDict["selectionCount"] = typingMessage.selectionCount ?? ""
-                typingDict["receiverLoader"] = typingMessage.receiverLoader
-                typingDict["timestamp"] = currentTimestamp // Always update timestamp on every keystroke
-                
-                // Convert emojiModel array
-                if let emojiModels = typingMessage.emojiModel {
-                    var emojiArray: [[String: Any]] = []
-                    for emoji in emojiModels {
-                        emojiArray.append(["name": emoji.name, "emoji": emoji.emoji])
-                    }
-                    typingDict["emojiModel"] = emojiArray
-                }
-                
-                // Always save typing indicator to Firebase on every keystroke (update timestamp)
-                print("💾 [TypingIndicator] Calling Firebase setValue with timestamp: \(currentTimestamp)")
-                typingRef.setValue(typingDict) { error, _ in
-                    if let error = error {
-                        print("🚫 [TypingIndicator] ERROR saving typing indicator: \(error.localizedDescription)")
-                    } else {
-                        DispatchQueue.main.async {
-                            let wasTyping = self.isTyping
-                            self.isTyping = true
-                            print("✅ [TypingIndicator] SUCCESS - Typing indicator updated in Firebase (timestamp: \(currentTimestamp))!")
-                            print("   Path: \(typingRef)")
-                            print("   isTyping changed from \(wasTyping) to TRUE")
-                        }
-                    }
-                }
-                
-                // Set a runnable to clear typing status after 3 seconds of no typing activity
-                // This timer is reset on every keystroke, so it only fires when user stops typing
-                // Note: ChattingScreen is a struct (value type), so we capture values instead of using [weak self]
-                let receiverUidForTimer = receiverUid
-                let senderIdForTimer = Constant.SenderIdMy
-                print("⏰ [TypingIndicator] Creating 3-second timer to clear typing indicator if user stops typing")
-                let workItem = DispatchWorkItem {
-                    print("⏰ [TypingIndicator] TIMER FIRED - 3 seconds passed with no typing activity")
-                    let delayedReceiverUid = receiverUidForTimer
-                    let delayedSenderId = senderIdForTimer
-                    
-                    guard !delayedReceiverUid.isEmpty && !delayedSenderId.isEmpty else {
-                        print("⏰ [TypingIndicator] Timer fired but receiverUid or senderId is empty - skipping")
-                        return
-                    }
-                    
-                    let delayedReceiverRoom = delayedReceiverUid + delayedSenderId
-                    let delayedDatabase = Database.database().reference()
-                    let delayedTypingRef = delayedDatabase.child(Constant.CHAT).child(delayedReceiverRoom).child("typing")
-                    
-                    print("⏰ [TypingIndicator] Removing typing indicator from Firebase after 3s inactivity")
-                    print("   Path: \(delayedTypingRef)")
-                    
-                    // Remove typing indicator from Firebase after 3 seconds of inactivity
-                    delayedTypingRef.removeValue { error, _ in
-                        if let error = error {
-                            print("🚫 [TypingIndicator] Error removing typing indicator after 3s: \(error.localizedDescription)")
-                        } else {
-                            DispatchQueue.main.async {
-                                let wasTyping = self.isTyping
-                                self.isTyping = false
-                                self.typingRunnable = nil // Clean up the runnable reference
-                                print("✅ [TypingIndicator] Typing indicator removed from Firebase after 3s inactivity")
-                                print("   isTyping changed from \(wasTyping) to FALSE")
-                                print("   typingRunnable set to nil")
-                                print("✅ [TypingIndicator] State reset complete - ready for next typing session")
-                                // Note: State updates will be handled by the typing listener or when updateTypingStatus is called again
-                            }
-                        }
-                    }
-                }
-                
-                typingRunnable = workItem
-                print("⏰ [TypingIndicator] Timer scheduled for 3 seconds from now")
-                // Reset timer on every keystroke - only fires if user stops typing for 3 seconds
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: workItem)
-            } else {
-                // Immediately clear typing status
-                print("📝 [TypingIndicator] Typing is FALSE - calling clearTypingStatus()")
-                clearTypingStatus()
-            }
-        } catch {
-            print("🚫 [TypingIndicator] Error updating typing status: \(error.localizedDescription)")
-        }
+        guard typing else { clearTypingStatus(); return }
+        typingChannel?.setLocalTyping(true)
+        isTyping = true
+        // Stop showing "typing..." to the other side after 3 s without a keystroke.
+        typingRunnable?.cancel()
+        let work = DispatchWorkItem { self.clearTypingStatus() }
+        typingRunnable = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
     }
     
     /// Load pending messages from SQLite and add to UI (matching Android loadPendingMessages on onResume)
