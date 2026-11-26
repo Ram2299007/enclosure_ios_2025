@@ -229,6 +229,7 @@ final class InboxClient {
 }
 
 /// Reactions and deletes on existing 1:1 messages (roadmap #16c), same as Android ChatSync.
+/// Since #16g-2 nothing is written to Firebase "chats": the history lives on the phones.
 enum ChatSync {
     /// Our reaction list for a message changed (the full list after the change).
     static func reactionsChanged(otherUid: String, modelId: String, emojis: [[String: String]], emojiCount: String) {
@@ -239,6 +240,21 @@ enum ChatSync {
         }
         InboxClient.shared.sendEvent(to: otherUid, kind: "reaction",
                                      body: ["modelId": modelId, "emojiModel": emojis, "emojiCount": emojiCount])
+    }
+
+    /// The reactions on a message, from the phone's own history (empty entries left out).
+    static func reactions(otherUid: String, modelId: String) -> [EmojiModel] {
+        guard let body = LocalMessageStore.shared.getMessage(chatUid: otherUid, modelId: modelId),
+              let list = body["emojiModel"] as? [[String: Any]] else { return [] }
+        return list.compactMap { d in
+            let name = d["name"] as? String ?? "", emoji = d["emoji"] as? String ?? ""
+            return name.isEmpty || emoji.isEmpty ? nil : EmojiModel(name: name, emoji: emoji)
+        }
+    }
+
+    /// The user cleared a whole chat: its history goes from the phone too.
+    static func chatCleared(otherUid: String) {
+        LocalMessageStore.shared.clearChat(chatUid: otherUid)
     }
 
     static func deletedLocally(otherUid: String, modelId: String) {

@@ -76,6 +76,11 @@ final class LocalMessageStore {
         }
     }
 
+    /// Removes a whole chat's history from the phone.
+    func clearChat(chatUid: String) {
+        queue.sync { run("DELETE FROM messages WHERE chat_uid=?", [chatUid]) }
+    }
+
     func delete(chatUid: String, modelId: String) {
         queue.sync { run("DELETE FROM messages WHERE chat_uid=? AND model_id=?", [chatUid, modelId]) }
     }
@@ -115,6 +120,17 @@ final class LocalMessageStore {
                 if let c = sqlite3_column_text(stmt, 0) { chat = String(cString: c) }
             }
             return chat
+        }
+    }
+
+    /// One message, or nil if this phone doesn't have it.
+    func getMessage(chatUid: String, modelId: String) -> [String: Any]? {
+        return queue.sync {
+            var body: [String: Any]?
+            query("SELECT body FROM messages WHERE chat_uid=? AND model_id=?", [chatUid, modelId]) { stmt in
+                if let c = sqlite3_column_text(stmt, 0) { body = Self.dict(String(cString: c)) }
+            }
+            return body
         }
     }
 

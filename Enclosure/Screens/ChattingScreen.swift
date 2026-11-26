@@ -939,17 +939,10 @@ struct ChattingScreen: View {
     
     // MARK: - Check if message exists in Firebase room
     private func checkMessageInFirebase(room: String, targetModelId: String, completion: @escaping (Bool) -> Void) {
-        let database = Database.database().reference()
-        let chatPath = "\(Constant.CHAT)/\(room)"
-        
-        database.child(chatPath).child(targetModelId).observeSingleEvent(of: .value) { snapshot in
-            let exists = snapshot.exists()
-            print("📱 [checkMessageInFirebase] Room: \(room), ModelId: \(targetModelId), Exists: \(exists)")
-            completion(exists)
-        } withCancel: { error in
-            print("🚫 [checkMessageInFirebase] Error checking room \(room): \(error.localizedDescription)")
-            completion(false)
-        }
+        // #16g-2: the history lives on the phone (no Firebase copy any more)
+        let exists = LocalMessageStore.shared.getMessage(chatUid: contact.uid, modelId: targetModelId) != nil
+        print("📱 [checkMessageInFirebase] Room: \(room), ModelId: \(targetModelId), on phone: \(exists)")
+        completion(exists)
     }
     
     // MARK: - Header View
@@ -2799,69 +2792,17 @@ struct ChattingScreen: View {
     
     // MARK: - Search Messages (matching Android searchMessages function)
     private func searchMessages(query: String) {
-        let receiverRoom = getReceiverRoom()
-        let database = Database.database().reference()
-        let chatRef = database.child(Constant.CHAT).child(receiverRoom)
-        
-        print("🔍 [SEARCH] Searching for: '\(query)' in room: \(receiverRoom)")
-        
-        // Query all messages once (matching Android addListenerForSingleValueEvent)
-        chatRef.observeSingleEvent(of: .value) { snapshot in
-            var foundMessages: [ChatMessage] = []
-            
-            guard snapshot.exists() else {
-                print("🔍 [SEARCH] No messages found in room")
-                DispatchQueue.main.async {
-                    self.filteredMessages = []
-                }
-                return
-            }
-            
-            // Iterate through all messages
-            for child in snapshot.children {
-                guard let childSnapshot = child as? DataSnapshot else { continue }
-                let childKey = childSnapshot.key
-                
-                // Skip typing indicator node (matching Android)
-                if childKey == "typing" {
-                    print("🔍 [SEARCH] Skipping typing indicator node")
-                    continue
-                }
-                
-                // Skip invalid keys (matching Android)
-                if childKey.count <= 1 || childKey == ":" {
-                    print("🔍 [SEARCH] Skipping invalid key: \(childKey)")
-                    continue
-                }
-                
-                // Parse message from snapshot
-                guard let messageDict = childSnapshot.value as? [String: Any] else { continue }
-                
-                // Get message text
-                if let messageText = messageDict["message"] as? String,
-                   !messageText.isEmpty {
-                    // Check if message contains query (case-insensitive matching Android)
-                    if messageText.lowercased().contains(query.lowercased()) {
-                        // Convert to ChatMessage using existing parser
-                        if let chatMessage = self.parseMessageFromDict(messageDict, messageId: childKey) {
-                            foundMessages.append(chatMessage)
-                        }
-                    }
-                }
-            }
-            
-            // Update filtered messages on main thread
-            DispatchQueue.main.async {
-                // Sort by timestamp (newest first)
-                self.filteredMessages = foundMessages.sorted { $0.timestamp > $1.timestamp }
-                print("🔍 [SEARCH] Found \(self.filteredMessages.count) messages matching '\(query)'")
-            }
-        } withCancel: { error in
-            print("🚫 [SEARCH] Error searching messages: \(error.localizedDescription)")
-            DispatchQueue.main.async {
-                self.filteredMessages = []
-            }
+        // #16g-2: searches the phone's own history (no Firebase copy any more)
+        let q = query.lowercased()
+        var foundMessages: [ChatMessage] = []
+        for row in LocalMessageStore.shared.page(chatUid: contact.uid, limit: 100000) {
+            guard let text = row["message"] as? String, !text.isEmpty, text.lowercased().contains(q),
+                  let id = row["modelId"] as? String,
+                  let chatMessage = parseMessageFromDict(row, messageId: id) else { continue }
+            foundMessages.append(chatMessage)
         }
+        filteredMessages = foundMessages.sorted { $0.timestamp > $1.timestamp }
+        print("🔍 [SEARCH] Found \(filteredMessages.count) messages matching '\(query)'")
     }
     
     // MARK: - Handle Emoji Search Text Changed (matching Android TextWatcher)
@@ -3268,19 +3209,8 @@ struct ChattingScreen: View {
             print("🔍 [ProgressBar]   - Message is already in Firebase (confirmed)")
             print("🔍 [ProgressBar]   - Updating receiverLoader from 0 → 1 to stop progress bar")
             
-            // Update receiverLoader to 1 in Firebase to stop progress bar
-            let senderId = Constant.SenderIdMy
-            let receiverRoom = receiverUid + senderId
-            let database = Database.database().reference()
-            let receiverLoaderRef = database.child(Constant.CHAT).child(receiverRoom).child(model.id).child("receiverLoader")
-            receiverLoaderRef.setValue(1) { error, _ in
-                if let error = error {
-                    print("🚫 [ProgressBar] Error updating receiverLoader in handleChildAdded: \(error.localizedDescription)")
-                } else {
-                    print("✅ [ProgressBar] ✅ Fixed receiverLoader: 0 → 1 for message: \(model.id.prefix(8))... (progress bar will stop)")
-                }
-            }
-            
+            // #16g-2: no Firebase copy to update any more
+
             // Update local model immediately to stop progress bar in UI
             model.receiverLoader = 1
             print("🔍 [ProgressBar] ✅ Updated local model receiverLoader to 1 (progress bar will stop immediately)")
@@ -4160,48 +4090,19 @@ struct ChattingScreen: View {
     /// Clear chat functionality (matching Android clearChat onClick)
     private func clearChat() {
         let receiverUid = contact.uid
-        let uid = Constant.SenderIdMy
-        let receiverRoom = getReceiverRoom()
-        let senderRoom = getSenderRoom()
-        let database = Database.database().reference()
-        
-        print("🗑️ [CLEAR CHAT] Clearing chat for room: \(receiverRoom)")
-        
-        // Clear from Firebase (matching Android database.getReference().child(Constant.CHAT).child(receiverRoom).removeValue())
-        database.child(Constant.CHAT).child(receiverRoom).removeValue { error, _ in
-            if let error = error {
-                print("🗑️ [CLEAR CHAT] 🚫 Error clearing Firebase: \(error.localizedDescription)")
-                Constant.showToast(message: "Failed to clear chat")
-            } else {
-                print("🗑️ [CLEAR CHAT] ✅ Successfully cleared Firebase data for room: \(receiverRoom)")
-                
-                // Delete all pending messages from SQLite table FIRST (matching Android clearAllPendingMessages)
-                // This will also log the table contents for debugging
-                let deleted = DatabaseHelper.shared.deleteAllPendingMessages(receiverUid: receiverUid)
-                if deleted {
-                    print("🗑️ [CLEAR CHAT] ✅ Deleted all pending messages from SQLite")
-                } else {
-                    print("🗑️ [CLEAR CHAT] ⚠️ Failed to delete pending messages from SQLite")
-                }
-                
-                // Clear local messages - filter out any pending messages (receiverLoader == 0)
-                DispatchQueue.main.async {
-                    // Remove all messages, including pending ones
-                    let pendingCount = self.messages.filter { $0.receiverLoader == 0 }.count
-                    print("🗑️ [CLEAR CHAT] Removing \(self.messages.count) messages from UI (including \(pendingCount) pending messages)")
-                    self.messages.removeAll()
-                    self.updateEmptyState(isEmpty: true)
-                    print("🗑️ [CLEAR CHAT] ✅ Cleared local messages")
-                }
-                
-                // Call API to delete sender messages (matching Android Webservice.delete_sender_all_msg)
-                // Note: API endpoint may need to be implemented in ApiService
-                // For now, clearing Firebase is sufficient
-                DispatchQueue.main.async {
-                    print("🗑️ [CLEAR CHAT] ✅ Chat cleared successfully")
-                    // Toast removed - no message shown after clearing (matching user requirement)
-                }
-            }
+        print("🗑️ [CLEAR CHAT] Clearing chat with \(receiverUid)")
+
+        // #16g-2: the history lives on the phone (no Firebase copy any more)
+        ChatSync.chatCleared(otherUid: receiverUid)
+
+        // Delete all pending messages from SQLite table (matching Android clearAllPendingMessages)
+        let deleted = DatabaseHelper.shared.deleteAllPendingMessages(receiverUid: receiverUid)
+        print("🗑️ [CLEAR CHAT] Pending messages deleted: \(deleted)")
+
+        DispatchQueue.main.async {
+            self.messages.removeAll()
+            self.updateEmptyState(isEmpty: true)
+            print("🗑️ [CLEAR CHAT] ✅ Chat cleared")
         }
     }
     
@@ -4322,90 +4223,20 @@ struct ChattingScreen: View {
     /// Check if message exists in Firebase and stop progress bar (matching Android behavior)
     /// This is called after successful upload to verify message is in Firebase
     private func checkMessageInFirebaseAndStopProgress(messageId: String, receiverUid: String) {
-        let senderId = Constant.SenderIdMy
-        let receiverRoom = receiverUid + senderId
-        let database = Database.database().reference()
-        let messageRef = database.child(Constant.CHAT).child(receiverRoom).child(messageId)
-        
-        print("🔍 [ProgressBar] Checking if message exists in Firebase: \(messageId)")
-        print("🔍 [ProgressBar]   - Path: \(messageRef)")
-        print("🔍 [ProgressBar]   - receiverUid: \(receiverUid)")
-        
-        // Check if message exists in Firebase (matching Android addListenerForSingleValueEvent)
-        messageRef.observeSingleEvent(of: .value) { snapshot in
-            if snapshot.exists() {
-                print("✅ [ProgressBar] Message confirmed in Firebase, stopping animation and updating receiverLoader")
-                print("🔍 [ProgressBar] ✅ Message found in Firebase - will stop progress bar")
-                
-                // Check current receiverLoader value in Firebase
-                if let messageData = snapshot.value as? [String: Any],
-                   let currentReceiverLoader = messageData["receiverLoader"] as? Int {
-                    print("🔍 [ProgressBar]   - Current receiverLoader in Firebase: \(currentReceiverLoader)")
-                } else {
-                    print("🔍 [ProgressBar]   - receiverLoader not found in Firebase (will be set to 1)")
-                }
-                
-                // Remove from pending table (matching Android removePendingMessage)
-                let removed = DatabaseHelper.shared.removePendingMessage(modelId: messageId, receiverUid: receiverUid)
-                if removed {
-                    print("✅ [PendingMessages] Removed pending message from SQLite: \(messageId)")
-                }
-                
-                // Wait 900ms then stop animation and update receiverLoader (matching Android Handler.postDelayed)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-                    // Update receiverLoader to 1 to stop progress bar animation (matching Android setIndeterminate(false))
-                    self.updateReceiverLoaderForMessage(messageId: messageId, receiverUid: receiverUid, receiverLoader: 1)
-                }
-            } else {
-                print("⚠️ [ProgressBar] Message not found in Firebase yet, keeping animation")
-                print("🔍 [ProgressBar] ⚠️ PROGRESS BAR WILL CONTINUE RUNNING (message not in Firebase)")
-                print("🔍 [ProgressBar]   - Message ID: \(messageId.prefix(8))...")
-                print("🔍 [ProgressBar]   - receiverLoader will remain: 0")
-                // Keep receiverLoader as 0, animation continues
-            }
-        }
+        // #16g-2: messages are no longer copied to Firebase; the progress stops when the
+        // realtime inbox confirms the message ("sent", see InboxClient.onSent / applyInboxUpdate).
+        _ = (messageId, receiverUid)
     }
     
     /// Update receiverLoader for a message in Firebase (matching Android setValue receiverLoader)
     private func updateReceiverLoaderForMessage(messageId: String, receiverUid: String, receiverLoader: Int) {
-        let senderId = Constant.SenderIdMy
-        
-        guard !receiverUid.isEmpty && !senderId.isEmpty else {
-            print("⚠️ [updateReceiverLoader] Missing receiverUid or senderId")
-            return
-        }
-        
-        let receiverRoom = receiverUid + senderId
-        let database = Database.database().reference()
-        let messageRef = database.child(Constant.CHAT).child(receiverRoom).child(messageId).child("receiverLoader")
-        
-        print("🔄 [updateReceiverLoader] Updating receiverLoader to \(receiverLoader) for message: \(messageId)")
-        print("   Path: \(messageRef)")
-        
-        messageRef.setValue(receiverLoader) { error, _ in
-            if let error = error {
-                print("🚫 [updateReceiverLoader] Error updating receiverLoader: \(error.localizedDescription)")
-            } else {
-                print("✅ [updateReceiverLoader] receiverLoader updated to \(receiverLoader) for message: \(messageId)")
-                
-                // Update local message to reflect the change
-                DispatchQueue.main.async {
-                    if let index = self.messages.firstIndex(where: { $0.id == messageId }) {
-                        var updatedMessage = self.messages[index]
-                        let oldReceiverLoader = updatedMessage.receiverLoader
-                        updatedMessage.receiverLoader = receiverLoader
-                        self.messages[index] = updatedMessage
-                        print("✅ [updateReceiverLoader] Local message updated - progress bar \(receiverLoader == 1 ? "hidden" : "shown")")
-                        print("🔍 [ProgressBar] 🔄 UPDATED receiverLoader: \(oldReceiverLoader) → \(receiverLoader) for message: \(messageId.prefix(8))...")
-                        if receiverLoader == 1 {
-                            print("🔍 [ProgressBar] ✅ PROGRESS BAR STOPPED (receiverLoader set to 1)")
-                        } else {
-                            print("🔍 [ProgressBar] ⚠️ PROGRESS BAR RUNNING (receiverLoader set to \(receiverLoader))")
-                        }
-                    } else {
-                        print("🔍 [ProgressBar] ⚠️ Message not found in local messages array: \(messageId.prefix(8))...")
-                    }
-                }
+        // #16g-2: only the message on screen changes (no Firebase copy any more)
+        _ = receiverUid
+        DispatchQueue.main.async {
+            if let index = self.messages.firstIndex(where: { $0.id == messageId }) {
+                var updatedMessage = self.messages[index]
+                updatedMessage.receiverLoader = receiverLoader
+                self.messages[index] = updatedMessage
             }
         }
     }
@@ -4799,110 +4630,33 @@ struct ChattingScreen: View {
     // MARK: - Delete Message Handler (matching Android deleteLyt.setOnClickListener)
     private func deleteMessage(message: ChatMessage) {
         print("🔴 [deleteMessage] Deleting message: \(message.id)")
-        
-        // Get current timestamp and message timestamp
-        // Android uses milliseconds, iOS timestamp is TimeInterval (seconds), so convert to milliseconds
-        let currentTimestamp = Int64(Date().timeIntervalSince1970 * 1000) // Current time in milliseconds
-        let messageTimestamp = Int64(message.timestamp * 1000) // Convert TimeInterval (seconds) to milliseconds
-        let diffMillis = currentTimestamp - messageTimestamp
-        let totalHours = diffMillis / (1000 * 60 * 60)
-        
-        print("🔴 [deleteMessage] Current timestamp: \(currentTimestamp), Message timestamp: \(messageTimestamp)")
-        print("🔴 [deleteMessage] Total hours: \(totalHours)")
-        
-        // Get receiver and sender rooms
-        let receiverRoom = getReceiverRoom()
-        let senderRoom = getSenderRoom()
-        let database = Database.database().reference()
-        
-        // Delete from Firebase (matching Android delete functionality)
-        if totalHours <= 24 {
-            // #16c: phone history + inbox (only our own message is deleted for the other person)
-            if message.uid == Constant.SenderIdMy {
-                ChatSync.deletedForEveryone(otherUid: contact.uid, modelId: message.id)
-            } else {
-                ChatSync.deletedLocally(otherUid: contact.uid, modelId: message.id)
-            }
-            // Message is less than 24 hours old - delete from both rooms
-            print("🔴 [deleteMessage] Message is less than 24 hours old, deleting from both rooms")
-            
-            // Delete from receiver room first
-            database.child(Constant.CHAT).child(receiverRoom).child(message.id).removeValue { error, _ in
-                if let error = error {
-                    print("🔴 [deleteMessage] Error deleting from receiver room: \(error.localizedDescription)")
-                } else {
-                    print("🔴 [deleteMessage] Successfully deleted from receiver room")
-                    
-                    // Delete from sender room
-                    database.child(Constant.CHAT).child(senderRoom).child(message.id).removeValue { error, _ in
-                        if let error = error {
-                            print("🔴 [deleteMessage] Error deleting from sender room: \(error.localizedDescription)")
-                        } else {
-                            print("🔴 [deleteMessage] Successfully deleted from sender room")
-                            
-                            // Remove from local messages list (matching Android removeItem)
-                            DispatchQueue.main.async {
-                                if let index = self.messages.firstIndex(where: { $0.id == message.id }) {
-                                    self.messages.remove(at: index)
-                                    print("🔴 [deleteMessage] Removed message from local list at index: \(index)")
-                                    self.updateEmptyState(isEmpty: self.messages.isEmpty)
-                                }
-                            }
-                            
-                            // Call API to delete from server (matching Android Webservice.delete_chatingindivisual)
-                            ApiService.delete_chatingindivisual(
-                                modelId: message.id,
-                                senderId: message.uid,
-                                receiverId: self.contact.uid
-                            ) { success, message in
-                                DispatchQueue.main.async {
-                                    if success {
-                                        print("🔴 [deleteMessage] API delete SUCCESS: \(message)")
-                                    } else {
-                                        print("🔴 [deleteMessage] API delete FAILED: \(message)")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+
+        // Android uses milliseconds, iOS timestamp is TimeInterval (seconds)
+        let currentTimestamp = Int64(Date().timeIntervalSince1970 * 1000)
+        let messageTimestamp = Int64(message.timestamp * 1000)
+        let totalHours = (currentTimestamp - messageTimestamp) / (1000 * 60 * 60)
+
+        // #16c/#16g-2: the phone's history + the inbox (no Firebase copy any more).
+        // Within 24 hours our own message is deleted for the other person too.
+        if totalHours <= 24 && message.uid == Constant.SenderIdMy {
+            ChatSync.deletedForEveryone(otherUid: contact.uid, modelId: message.id)
         } else {
-            // Message is older than 24 hours - only delete from receiver room
-            ChatSync.deletedLocally(otherUid: contact.uid, modelId: message.id) // #16c
-            print("🔴 [deleteMessage] Message is older than 24 hours, deleting from receiver room only")
-            
-            database.child(Constant.CHAT).child(receiverRoom).child(message.id).removeValue { error, _ in
-                if let error = error {
-                    print("🔴 [deleteMessage] Error deleting from receiver room: \(error.localizedDescription)")
-                } else {
-                    print("🔴 [deleteMessage] Successfully deleted from receiver room")
-                    
-                    // Remove from local messages list (matching Android removeItem)
-                    DispatchQueue.main.async {
-                        if let index = self.messages.firstIndex(where: { $0.id == message.id }) {
-                            self.messages.remove(at: index)
-                            print("🔴 [deleteMessage] Removed message from local list at index: \(index)")
-                            self.updateEmptyState(isEmpty: self.messages.isEmpty)
-                        }
-                    }
-                    
-                    // Call API to delete from server (matching Android Webservice.delete_chatingindivisual)
-                    ApiService.delete_chatingindivisual(
-                        modelId: message.id,
-                        senderId: message.uid,
-                        receiverId: self.contact.uid
-                    ) { success, message in
-                        DispatchQueue.main.async {
-                            if success {
-                                print("🔴 [deleteMessage] API delete SUCCESS: \(message)")
-                            } else {
-                                print("🔴 [deleteMessage] API delete FAILED: \(message)")
-                            }
-                        }
-                    }
-                }
-            }
+            ChatSync.deletedLocally(otherUid: contact.uid, modelId: message.id)
+        }
+
+        // Remove from local messages list (matching Android removeItem)
+        if let index = messages.firstIndex(where: { $0.id == message.id }) {
+            messages.remove(at: index)
+            updateEmptyState(isEmpty: messages.isEmpty)
+        }
+
+        // Call API to delete from server (matching Android Webservice.delete_chatingindivisual)
+        ApiService.delete_chatingindivisual(
+            modelId: message.id,
+            senderId: message.uid,
+            receiverId: contact.uid
+        ) { success, result in
+            print("🔴 [deleteMessage] API delete \(success ? "SUCCESS" : "FAILED"): \(result)")
         }
     }
     
@@ -5054,10 +4808,7 @@ struct ChattingScreen: View {
                                 // Android: Checks if modelId exists in database, then sets receiverLoader to 1
                                 let receiverUid = self.contact.uid
                                 let senderId = Constant.SenderIdMy
-                                let receiverRoom = receiverUid + senderId
-                                let database = Database.database().reference()
-                                let messageRef = database.child(Constant.CHAT).child(receiverRoom).child(modelId)
-                                
+                                _ = senderId
                                 // Check if message exists in Firebase and stop progress bar (matching Android)
                                 self.checkMessageInFirebaseAndStopProgress(messageId: modelId, receiverUid: receiverUid)
                             } else {
@@ -19074,58 +18825,11 @@ struct MessageLongPressDialog: View {
     
     // Setup Firebase listener for emoji updates (matching Android get_emojiChatadapter)
     private func setupEmojiListener() {
-        let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let receiverUid = contact.uid
-        let receiverRoom = receiverUid + currentUserId
-        let messageId = message.id
-        
-        let database = Database.database().reference()
-        let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-        
         // Initialize displayEmojis with static emojis first (matching Android)
         displayEmojis = staticEmojis
-        
-        // Initialize with current message emojiModel
-        if let emojiModels = message.emojiModel {
-            currentEmojiModels = emojiModels.filter { !$0.name.isEmpty && !$0.emoji.isEmpty }
-        }
-        
-        // Listen for Firebase updates and combine with static emojis (matching Android get_emojiChatadapter)
-        // Use continuous listener to update when new emojis are added (matching Android adapter behavior)
-        emojiListenerHandle = database.child(emojiPath).observe(.value) { snapshot in
-            var emojiModels: [EmojiModel] = []
-            var emojiHashSet = Set<String>() // Track duplicates (matching Android HashSet)
-            
-            // Add static emojis to HashSet first (matching Android)
-            for emoji in self.staticEmojis {
-                emojiHashSet.insert(emoji.character)
-            }
-            
-            // Get Firebase emojis (matching Android snapshot.getChildren())
-            if let emojiArray = snapshot.value as? [[String: Any]] {
-                for emojiDict in emojiArray {
-                    let emoji = emojiDict["emoji"] as? String ?? ""
-                    let name = emojiDict["name"] as? String ?? ""
-                    
-                    // Only process non-empty emojis (matching Android null checks)
-                    if !emoji.isEmpty && !name.isEmpty {
-                        emojiModels.append(EmojiModel(name: name, emoji: emoji))
-                        
-                        // Track unique emojis (matching Android HashSet logic)
-                        if !emojiHashSet.contains(emoji) {
-                            emojiHashSet.insert(emoji)
-                        }
-                    }
-                }
-            }
-            
-            // Update currentEmojiModels and rebuild displayEmojis (matching Android adapter.notifyDataSetChanged())
-            DispatchQueue.main.async {
-                self.currentEmojiModels = emojiModels
-                // Rebuild displayEmojis from static + Firebase (matching Android)
-                self.updateDisplayEmojis()
-            }
-        }
+        // #16g-2: reactions come from the phone's own history (no Firebase copy any more)
+        currentEmojiModels = ChatSync.reactions(otherUid: contact.uid, modelId: message.id)
+        updateDisplayEmojis()
     }
     
     // Update display emojis combining static and Firebase (matching Android get_emojiChatadapter)
@@ -19176,16 +18880,7 @@ struct MessageLongPressDialog: View {
     
     // Remove Firebase listener
     private func removeEmojiListener() {
-        if let handle = emojiListenerHandle {
-            let database = Database.database().reference()
-            let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-            let receiverUid = contact.uid
-            let receiverRoom = receiverUid + currentUserId
-            let messageId = message.id
-            let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-            database.child(emojiPath).removeObserver(withHandle: handle)
-            emojiListenerHandle = nil
-        }
+        emojiListenerHandle = nil   // #16g-2: nothing to remove (no Firebase listener)
     }
     
     // Fetch available emojis from API (matching Android Webservice.get_emojiAdd)
@@ -19272,156 +18967,54 @@ struct MessageLongPressDialog: View {
     // Add emoji to Firebase (matching Android emojiAdapterChatAdapter add logic)
     private func addEmoji(emojiCharacter: String) {
         let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let receiverUid = contact.uid
-        let receiverRoom = receiverUid + currentUserId
-        let senderRoom = currentUserId + receiverUid
+        guard !currentUserId.isEmpty else { return }
         let messageId = message.id
-        
-        let database = Database.database().reference()
-        let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-        
-        database.child(emojiPath).observeSingleEvent(of: .value) { snapshot in
-            var emojiMap: [String: EmojiModel] = [:]
-            var isUpdated = false
-            
-            if snapshot.exists(), let emojiArray = snapshot.value as? [[String: Any]] {
-                for emojiDict in emojiArray {
-                    let name = emojiDict["name"] as? String ?? ""
-                    let emoji = emojiDict["emoji"] as? String ?? ""
-                    if !name.isEmpty {
-                        if name == currentUserId {
-                            // Update existing emoji for same user
-                            emojiMap[name] = EmojiModel(name: name, emoji: emojiCharacter)
-                            isUpdated = true
-                        } else {
-                            emojiMap[name] = EmojiModel(name: name, emoji: emoji)
-                        }
-                    }
-                }
-            }
-            
-            if !isUpdated {
-                emojiMap[currentUserId] = EmojiModel(name: currentUserId, emoji: emojiCharacter)
-            }
-            
-            let emojiList = Array(emojiMap.values)
-            let emojiCountStr = String(emojiList.count)
-            
-            // Update receiver room
-            database.child(emojiPath).setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
-            database.child("\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-            
-            // Update sender room
-            database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
-            database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-            ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId, emojis: emojiList.isEmpty ? [["name": "", "emoji": ""]] : emojiList.map { ["name": $0.name, "emoji": $0.emoji] }, emojiCount: emojiCountStr) // #16c: phone history + inbox
-            
-            // TODO: Send notification (matching Android Webservice.create_individual_chattingForEmojiReact)
+
+        // #16g-2: reactions come from the phone's own history; add or change ours
+        var emojiMap: [String: EmojiModel] = [:]
+        for e in ChatSync.reactions(otherUid: contact.uid, modelId: messageId) {
+            emojiMap[e.name] = e.name == currentUserId ? EmojiModel(name: e.name, emoji: emojiCharacter) : e
         }
+        emojiMap[currentUserId] = EmojiModel(name: currentUserId, emoji: emojiCharacter)
+
+        let emojiList = Array(emojiMap.values)
+        ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId,
+                                  emojis: emojiList.map { ["name": $0.name, "emoji": $0.emoji] },
+                                  emojiCount: String(emojiList.count))
     }
     
     // Add emoji from picker (matching Android emoji_adapter_addbtn onClick logic exactly)
     private func addEmojiFromPicker(emojiCharacter: String) {
         let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        guard !currentUserId.isEmpty else { return } // Ensure name is non-empty (matching Android)
-        
-        let receiverUid = contact.uid
-        let receiverRoom = receiverUid + currentUserId
-        let senderRoom = currentUserId + receiverUid
+        guard !currentUserId.isEmpty else { return }
         let messageId = message.id
-        
-        let database = Database.database().reference()
-        let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-        
-        database.child(emojiPath).observeSingleEvent(of: .value) { snapshot in
-            var emojiMap: [String: EmojiModel] = [:]
-            var isUpdated = false
-            let newEmoji = emojiCharacter
-            
-            // Load old data (matching Android snapshot.exists() check)
-            if snapshot.exists(), let emojiArray = snapshot.value as? [[String: Any]] {
-                for emojiDict in emojiArray {
-                    let name = emojiDict["name"] as? String ?? ""
-                    let emoji = emojiDict["emoji"] as? String ?? ""
-                    if !name.isEmpty {
-                        if name == currentUserId {
-                            // Update existing emoji for the same name (matching Android existingEmoji.setEmoji(newEmoji))
-                            emojiMap[name] = EmojiModel(name: name, emoji: newEmoji)
-                            isUpdated = true
-                        } else {
-                            emojiMap[name] = EmojiModel(name: name, emoji: emoji)
-                        }
-                    }
-                }
-            }
-            
-            // If not updated, add new entry (matching Android)
-            if !isUpdated {
-                emojiMap[currentUserId] = EmojiModel(name: currentUserId, emoji: newEmoji)
-            }
-            
-            // Update database only if changes are made (matching Android !emojiMap.isEmpty check)
-            if !emojiMap.isEmpty {
-                let emojiList = Array(emojiMap.values)
-                let emojiCountStr = String(emojiList.count)
-                
-                // Update receiver room (matching Android emojiRef.setValue)
-                ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId, emojis: emojiList.map { ["name": $0.name, "emoji": $0.emoji] }, emojiCount: emojiCountStr) // #16c: before the Firebase write (no completion while offline)
-                database.child(emojiPath).setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] }) { error, _ in
-                    if error == nil {
-                        // Update emoji count (matching Android onCompleteListener)
-                        database.child("\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-                        database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
-                        database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-                    }
-                }
-            }
+
+        // #16g-2: reactions come from the phone's own history; add or change ours
+        var emojiMap: [String: EmojiModel] = [:]
+        for e in ChatSync.reactions(otherUid: contact.uid, modelId: messageId) {
+            emojiMap[e.name] = e.name == currentUserId ? EmojiModel(name: e.name, emoji: emojiCharacter) : e
         }
+        emojiMap[currentUserId] = EmojiModel(name: currentUserId, emoji: emojiCharacter)
+
+        let emojiList = Array(emojiMap.values)
+        ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId,
+                                  emojis: emojiList.map { ["name": $0.name, "emoji": $0.emoji] },
+                                  emojiCount: String(emojiList.count))
     }
     
     // Remove emoji from Firebase (matching Android emojiAdapterChatAdapter remove logic)
     private func removeEmoji(emojiCharacter: String) {
         let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let receiverUid = contact.uid
-        let receiverRoom = receiverUid + currentUserId
-        let senderRoom = currentUserId + receiverUid
         let messageId = message.id
-        
-        let database = Database.database().reference()
-        let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-        
-        database.child(emojiPath).observeSingleEvent(of: .value) { snapshot in
-            var emojiList: [EmojiModel] = []
-            let emojiKey = currentUserId + "_" + emojiCharacter
-            
-            if snapshot.exists(), let emojiArray = snapshot.value as? [[String: Any]] {
-                for emojiDict in emojiArray {
-                    let name = emojiDict["name"] as? String ?? ""
-                    let emoji = emojiDict["emoji"] as? String ?? ""
-                    let existingKey = name + "_" + emoji
-                    if existingKey != emojiKey {
-                        emojiList.append(EmojiModel(name: name, emoji: emoji))
-                    }
-                }
-            }
-            
-            let emojiCountStr = emojiList.isEmpty ? "" : String(emojiList.count)
-            
-            if emojiList.isEmpty {
-                // Insert empty emojiModel (matching Android)
-                let emptyList: [[String: String]] = [["name": "", "emoji": ""]]
-                database.child(emojiPath).setValue(emptyList)
-                database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emptyList)
-            } else {
-                database.child(emojiPath).setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
-                database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
-            }
-            
-            // Update emoji count
-            database.child("\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-            database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-            ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId, emojis: emojiList.isEmpty ? [["name": "", "emoji": ""]] : emojiList.map { ["name": $0.name, "emoji": $0.emoji] }, emojiCount: emojiCountStr) // #16c: phone history + inbox
-        }
+
+        // #16g-2: reactions come from the phone's own history; remove ours
+        let emojiKey = currentUserId + "_" + emojiCharacter
+        let emojiList = ChatSync.reactions(otherUid: contact.uid, modelId: messageId)
+            .filter { $0.name + "_" + $0.emoji != emojiKey }
+        let emojiCountStr = emojiList.isEmpty ? "" : String(emojiList.count)
+        ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId,
+                                  emojis: emojiList.isEmpty ? [["name": "", "emoji": ""]] : emojiList.map { ["name": $0.name, "emoji": $0.emoji] },
+                                  emojiCount: emojiCountStr)
     }
     
     // Emoji picker sheet (matching Android bottom_emoji_lyt)
@@ -19569,45 +19162,14 @@ extension ChattingScreen {
     
     // Load emoji reactions from Firebase (matching Android emojiRef.addValueEventListener)
     func loadEmojiReactions(for message: ChatMessage) {
-        isLoadingEmojiReactions = true
-        emojiReactionsList = []
-        
-        let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let receiverUid = contact.uid
-        let receiverRoom = receiverUid + currentUserId
-        let messageId = message.id
-        
-        let database = Database.database().reference()
-        let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-        
-        // Remove existing listener if any
-        removeEmojiReactionsListener()
-        
-        // Add listener for real-time updates
-        emojiReactionsListenerHandle = database.child(emojiPath).observe(.value) { snapshot in
-            var emojiList: [EmojiModel] = []
-            
-            if snapshot.exists(), let emojiArray = snapshot.value as? [[String: Any]] {
-                for emojiDict in emojiArray {
-                    let name = emojiDict["name"] as? String ?? ""
-                    let emoji = emojiDict["emoji"] as? String ?? ""
-                    if !name.isEmpty && !emoji.isEmpty {
-                        emojiList.append(EmojiModel(name: name, emoji: emoji))
-                    }
-                }
-            }
-            
-            emojiReactionsList = emojiList
-            isLoadingEmojiReactions = false
-        }
+        // #16g-2: who reacted comes from the phone's own history (no Firebase copy any more)
+        emojiReactionsList = ChatSync.reactions(otherUid: contact.uid, modelId: message.id)
+        isLoadingEmojiReactions = false
     }
     
     // Remove emoji reactions listener
     func removeEmojiReactionsListener() {
-        if let handle = emojiReactionsListenerHandle {
-            Database.database().reference().removeObserver(withHandle: handle)
-            emojiReactionsListenerHandle = nil
-        }
+        emojiReactionsListenerHandle = nil   // #16g-2: nothing to remove (no Firebase listener)
     }
 }
 

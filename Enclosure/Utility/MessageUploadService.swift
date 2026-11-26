@@ -465,46 +465,22 @@ class MessageUploadService {
             print("🔥 Updated receiverMap with selectionBunch: \(selectionBunchArray.count) items")
         }
         
-        // Update Firebase (matching Android database.updateChildren)
-        // Handle case where senderRoom and receiverRoom might be the same
-        var updates: [String: Any] = [:]
-        
-        let senderPath = "\(Constant.CHAT)/\(senderRoom)/\(model.id)"
-        let receiverPath = "\(Constant.CHAT)/\(receiverRoom)/\(model.id)"
-        
-        updates[senderPath] = senderMap
-        
-        // Only add receiver path if it's different from sender path
-        if senderPath != receiverPath {
-            updates[receiverPath] = receiverMap
-        } else {
-            // If same room, just use senderMap (user sending to themselves)
-            print("⚠️ Sender and receiver are the same, using single path")
-        }
-        
-        // #16: also through the message inbox (store-and-forward, same as Android)
-        var inboxBody = modelToDictionary(model: model)
+        // #16g-2: no Firebase "chats" copy any more; the message goes through the inbox
+        // (store-and-forward, same as Android) and lives in each phone's history.
+        var inboxBody = senderMap   // includes selectionBunch (multi-image messages)
         inboxBody["timestamp"] = Int64(Date().timeIntervalSince1970 * 1000)
         InboxClient.shared.sendMessage(inboxBody)
+        _ = receiverMap
 
-        database.updateChildValues(updates) { error, _ in
+        // Update chattingSocket (matching Android)
+        let pushKey = database.child(Constant.chattingSocket).child(model.receiverId).childByAutoId().key ?? ""
+        database.child(Constant.chattingSocket).child(model.receiverId).setValue(pushKey) { error, _ in
             if let error = error {
-                print("🚫 Firebase sync failed: \(error.localizedDescription)")
+                print("🚫 Push key sync failed: \(error.localizedDescription)")
                 completion(false)
             } else {
-                print("✅ Firebase sync successful")
-                
-                // Update chattingSocket (matching Android)
-                let pushKey = database.child(Constant.chattingSocket).child(model.receiverId).childByAutoId().key ?? ""
-                database.child(Constant.chattingSocket).child(model.receiverId).setValue(pushKey) { error, _ in
-                    if let error = error {
-                        print("🚫 Push key sync failed: \(error.localizedDescription)")
-                        completion(false)
-                    } else {
-                        print("✅ Push key sync successful")
-                        completion(true)
-                    }
-                }
+                print("✅ Push key sync successful")
+                completion(true)
             }
         }
     }
