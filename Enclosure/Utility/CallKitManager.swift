@@ -34,6 +34,7 @@ class CallKitManager: NSObject {
     
     // Store active calls
     private var activeCalls: [UUID: CallInfo] = [:]
+    private var answeredCalls = Set<UUID>()   // #16h-2: ended before this = declined
     
     // Completion handlers
     var onAnswerCall: ((String, String, String, Bool) -> Void)?
@@ -310,6 +311,7 @@ class CallKitManager: NSObject {
         
         provider.reportCall(with: uuid, endedAt: Date(), reason: reason)
         activeCalls.removeValue(forKey: uuid)
+        answeredCalls.remove(uuid)
         
         // Reset audio ready flag when call ends
         if activeCalls.isEmpty {
@@ -345,6 +347,7 @@ extension CallKitManager: CXProviderDelegate {
     }
     
     func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
+        answeredCalls.insert(action.callUUID)
         CallLogger.log("User ANSWERED call: \(action.callUUID)", category: .callkit)
         print("📞 [CallKit] User answered call: \(action.callUUID)")
         
@@ -411,6 +414,13 @@ extension CallKitManager: CXProviderDelegate {
             return
         }
         
+        // #16h-2: ended while still ringing = declined; tell the caller (it used to keep ringing)
+        if !answeredCalls.contains(action.callUUID) {
+            CallSignals.send(to: callInfo.callerUid, type: CallSignals.decline,
+                             video: callInfo.isVideoCall, roomId: callInfo.roomId)
+        }
+        answeredCalls.remove(action.callUUID)
+
         // Notify app to end call (legacy decline handler)
         DispatchQueue.main.async {
             self.onDeclineCall?(callInfo.roomId)

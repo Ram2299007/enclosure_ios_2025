@@ -76,7 +76,21 @@ final class NativeVideoCallSession: ObservableObject {
 
     // MARK: - Start
 
+    private var declineToken: NSObjectProtocol?   // #16h-2: callee's decline through the realtime inbox
+
+    private func listenForDecline() {
+        guard payload.isSender else { return }
+        CallSignals.stop(declineToken)
+        declineToken = CallSignals.once(type: CallSignals.decline, video: true,
+                                        from: payload.receiverId, roomId: roomId) { [weak self] in
+            guard let self = self, !self.isCallConnected, !self.isCallEnded else { return }
+            NSLog("📞 [VideoSession] Callee declined")
+            self.endCall()
+        }
+    }
+
     func start() {
+        listenForDecline()
         guard !hasStarted else { return }
         hasStarted = true
 
@@ -234,6 +248,7 @@ final class NativeVideoCallSession: ObservableObject {
     func endCall() {
         guard !isCallEnded else { return }
         isCallEnded = true
+        CallSignals.stop(declineToken)
         NSLog("📹 [VideoSession] ending call")
 
         // Dismiss UI immediately
@@ -361,14 +376,12 @@ final class NativeVideoCallSession: ObservableObject {
         let receiverId = payload.receiverId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !receiverId.isEmpty else { return }
         removeCallNotificationSent = true
-        CallCancelSignal.send(node: CallCancelSignal.video, receiverUid: receiverId, roomId: roomId)
+        CallSignals.send(to: receiverId, type: CallSignals.cancel, video: true, roomId: roomId)   // #16h-2: through the realtime inbox
         NSLog("📤 [VideoSession] removeVideoCallNotification sent to \(receiverId)")
     }
 
     private func cleanupRemoveCallNotificationForSelf() {
-        let uid = myUid.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !uid.isEmpty else { return }
-        Database.database().reference().child("removeVideoCallNotification").child(uid).removeValue()
+        // #16h-2: nothing to clean up (cancel signals go through the realtime inbox)
     }
 
     private static func generateRoomId() -> String {

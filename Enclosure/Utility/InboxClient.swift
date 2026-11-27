@@ -159,7 +159,7 @@ final class InboxClient {
         switch m["t"] as? String {
         case "sent":
             if let id = m["id"] as? String {
-                if id.hasPrefix("re:") || id.hasPrefix("de:") { store.removeEvent(id: id) }
+                if id.hasPrefix("re:") || id.hasPrefix("de:") || id.hasPrefix("ca:") { store.removeEvent(id: id) }
                 else {
                     store.setStatus(modelId: id, status: LocalMessageStore.statusSent)
                     onSent(id)
@@ -212,6 +212,16 @@ final class InboxClient {
                 let mid = body["modelId"] as? String ?? ""
                 store.delete(chatUid: from, modelId: mid)
                 chats.insert(from); removed.insert(mid)
+            case "call":
+                // #16h-2: call cancel/decline; not stored, the call code acts on it
+                let info: [String: Any] = ["from": from, "type": body["type"] as? String ?? "",
+                                           "video": body["video"] as? Bool ?? false,
+                                           "roomId": body["roomId"] as? String ?? "",
+                                           "ts": (it["ts"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000)]
+                NSLog("📞 [Inbox] call signal \(info["type"] ?? "") from \(from) room \(info["roomId"] ?? "")")
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .callSignal, object: nil, userInfo: info)
+                }
             default:
                 break   // unknown kinds are acknowledged and ignored
             }

@@ -21,8 +21,7 @@ class VoIPPushManager: NSObject {
     private let pushRegistry = PKPushRegistry(queue: .main)
     private var voipToken: String?
 
-    private var removeCallObserverHandle: DatabaseHandle?
-    private var removeCallObserverPath: String?
+    private var cancelSignalToken: NSObjectProtocol?   // #16h-2: cancel through the realtime inbox
     private var callAnswered = false
 
     private struct PendingCallContext {
@@ -510,32 +509,16 @@ extension VoIPPushManager: PKPushRegistryDelegate {
 
     private func startObservingCancelSignal(rootNode: String, roomId: String) {
         stopObservingRemoveCallNotification()
-
-        let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let trimmedUid = myUid.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedUid.isEmpty else {
-            NSLog("⚠️ [VoIP] Cannot observe \(rootNode) - myUid missing")
-            return
-        }
-        let path = "\(rootNode)/\(trimmedUid)"
-        removeCallObserverPath = path
-
-        NSLog("📞 [VoIP] Observing \(rootNode) for uid=\(trimmedUid), room=\(roomId)")
-        let ref = Database.database().reference().child(rootNode).child(trimmedUid)
-        removeCallObserverHandle = ref.observe(.childAdded) { snapshot in
-            // Only the entry for this ringing call counts; leftovers from earlier calls are ignored.
-            guard CallCancelSignal.isFor(snapshot, roomId: roomId) else { return }
-            let key = snapshot.key
-            NSLog("📞 [VoIP] \(rootNode) RECEIVED key=\(key)")
-
-            // Remove the node (best-effort) to avoid repeated triggers
-            ref.child(key).removeValue()
-
+        // #16h-2: the caller's cancel comes through the realtime inbox (was Firebase {rootNode})
+        let video = rootNode == "removeVideoCallNotification"
+        NSLog("📞 [VoIP] Waiting for cancel (video=\(video)) for room=\(roomId)")
+        cancelSignalToken = CallSignals.once(type: CallSignals.cancel, video: video, from: nil, roomId: roomId) {
+            self.cancelSignalToken = nil
+            NSLog("📞 [VoIP] cancel RECEIVED for room=\(roomId)")
             // If call was already answered, ignore this cancel signal.
             // The active call session manages its own lifecycle via JS endCall.
             if self.callAnswered {
                 NSLog("📞 [VoIP] \(rootNode) IGNORED - call already answered, session manages lifecycle")
-                self.stopObservingRemoveCallNotification()
                 return
             }
 
@@ -559,17 +542,12 @@ extension VoIPPushManager: PKPushRegistryDelegate {
 
             // Stop observing after first cancellation
             self.stopObservingRemoveCallNotification()
-        }
+                }
     }
 
     func stopObservingRemoveCallNotification() {
-        guard let handle = removeCallObserverHandle,
-              let path = removeCallObserverPath else {
-            return
-        }
-        Database.database().reference().child(path).removeObserver(withHandle: handle)
-        removeCallObserverHandle = nil
-        removeCallObserverPath = nil
+        CallSignals.stop(cancelSignalToken)
+        cancelSignalToken = nil
     }
     
     /// Called when VoIP token is invalidated (rare)

@@ -1074,22 +1074,14 @@ final class VoiceCallSession: ObservableObject {
         }
         removeCallNotificationSent = true
 
-        CallCancelSignal.send(node: CallCancelSignal.voice, receiverUid: receiverId, roomId: roomId)
+        CallSignals.send(to: receiverId, type: CallSignals.cancel, video: false, roomId: roomId)   // #16h-2: through the realtime inbox
         NSLog("✅ [VoiceCallSession] removeCallNotification sent to receiverId=\(receiverId), room=\(roomId)")
     }
 
     /// Clean up any removeCallNotification entries addressed to our own UID
     /// so they don't pile up in Firebase.
     private func cleanupRemoveCallNotificationForSelf() {
-        let myUid = self.myUid.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !myUid.isEmpty else { return }
-        Database.database().reference().child("removeCallNotification").child(myUid).removeValue { error, _ in
-            if let error = error {
-                NSLog("⚠️ [VoiceCallSession] Failed to cleanup removeCallNotification for self: \(error.localizedDescription)")
-            } else {
-                NSLog("✅ [VoiceCallSession] Cleaned up removeCallNotification for myUid=\(myUid)")
-            }
-        }
+        // #16h-2: nothing to clean up (cancel signals go through the realtime inbox)
     }
 
     private func sendToWebView(_ javascript: String) {

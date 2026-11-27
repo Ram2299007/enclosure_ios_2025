@@ -87,7 +87,21 @@ final class NativeVoiceCallSession: ObservableObject {
 
     // MARK: - Start
 
+    private var declineToken: NSObjectProtocol?   // #16h-2: callee's decline through the realtime inbox
+
+    private func listenForDecline() {
+        guard payload.isSender else { return }
+        CallSignals.stop(declineToken)
+        declineToken = CallSignals.once(type: CallSignals.decline, video: false,
+                                        from: payload.receiverId, roomId: roomId) { [weak self] in
+            guard let self = self, !self.isCallConnected, !self.isCallEnded else { return }
+            NSLog("📞 [NativeSession] Callee declined")
+            self.endCall()
+        }
+    }
+
     func start() {
+        listenForDecline()
         guard !hasStarted else {
             NSLog("⚠️ [NativeSession] start() already called")
             return
@@ -407,6 +421,7 @@ final class NativeVoiceCallSession: ObservableObject {
     func endCall() {
         guard !isCallEnded else { return }
         isCallEnded = true
+        CallSignals.stop(declineToken)
         NSLog("📞 [NativeSession] Ending call — dismissing UI immediately")
 
         // 1. Dismiss UI FIRST for instant feedback
@@ -487,7 +502,7 @@ final class NativeVoiceCallSession: ObservableObject {
         NSLog("📞 [NativeSession] removeCallNotification — sending (call was NOT connected)")
         // Post notification to Firebase so receiver knows call ended
         // (same as existing VoiceCallSession logic)
-        CallCancelSignal.send(node: CallCancelSignal.voice, receiverUid: payload.receiverId, roomId: roomId)
+        CallSignals.send(to: payload.receiverId, type: CallSignals.cancel, video: false, roomId: roomId)   // #16h-2: through the realtime inbox
         NSLog("📤 [NativeSession] Sent removeCall notification")
     }
 
