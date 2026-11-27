@@ -466,17 +466,8 @@ class MessageUploadService {
         InboxClient.shared.sendMessage(inboxBody)
         _ = receiverMap
 
-        // Update chattingSocket (matching Android)
-        let pushKey = database.child(Constant.chattingSocket).child(model.receiverId).childByAutoId().key ?? ""
-        database.child(Constant.chattingSocket).child(model.receiverId).setValue(pushKey) { error, _ in
-            if let error = error {
-                print("🚫 Push key sync failed: \(error.localizedDescription)")
-                completion(false)
-            } else {
-                print("✅ Push key sync successful")
-                completion(true)
-            }
-        }
+        // #16h-1: no Firebase chattingSocket signal; the receiver's list refreshes from the inbox
+        completion(true)
     }
     
     // MARK: - Convert ChatMessage to Dictionary (matching Android model.toMap())

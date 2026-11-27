@@ -142,8 +142,14 @@ struct UserActiveContactModel: Codable, Identifiable, Hashable {
         hasher.combine(uid)
     }
     
+    // Compares what the chat list shows: with uid only, SwiftUI kept showing the old
+    // last message after a refresh (the row looked "unchanged").
     static func == (lhs: UserActiveContactModel, rhs: UserActiveContactModel) -> Bool {
-        lhs.uid == rhs.uid
+        lhs.uid == rhs.uid && lhs.message == rhs.message && lhs.sentTime == rhs.sentTime
+            && lhs.dataType == rhs.dataType && lhs.notification == rhs.notification
+            && lhs.messageId == rhs.messageId && lhs.photo == rhs.photo && lhs.fullName == rhs.fullName
+            && lhs.caption == rhs.caption && lhs.block == rhs.block && lhs.iamblocked == rhs.iamblocked
+            && lhs.themeColor == rhs.themeColor
     }
     
     /// Build contact from chat FCM notification payload (matching Android Intent extras: friendUidKey, nameKey, device_type, etc.)

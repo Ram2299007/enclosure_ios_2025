@@ -463,77 +463,12 @@ struct chatView: View {
     
     // MARK: - Firebase Realtime Database Listener (matching Android ChattingRoom.java)
     private func setupChattingSocketListener(uid: String) {
-        let database = Database.database().reference()
-        let chattingSocketPath = "\(Constant.chattingSocket)/\(uid)"
-        
-        print("🔵 [chatView] Setting up Firebase listener for path: \(chattingSocketPath)")
-        print("🔵 [chatView] Current UID: \(uid)")
-        
-        // Remove existing listener if any
-        if let existingHandle = firebaseListenerHandle {
-            database.child(chattingSocketPath).removeObserver(withHandle: existingHandle)
-            firebaseListenerHandle = nil
-        }
-        
-        // Listen for value changes (matching Android addValueEventListener)
-        firebaseListenerHandle = database.child(chattingSocketPath).observe(.value) { [weak viewModel] snapshot in
-            guard let viewModel = viewModel else {
-                print("⚠️ [chatView] ViewModel is nil, skipping update")
-                return
-            }
-            
-            // Check if snapshot exists and has a value (matching Android message != null check)
-            if snapshot.exists() {
-                // Get the message value (matching Android snapshot.getValue(String.class))
-                if let message = snapshot.value as? String {
-                    print("🔵 [chatView] Live update received: \(message)")
-                    print("🔵 [chatView] Current chat list count: \(viewModel.chatList.count)")
-                    
-                    // Refresh chat list when socket message changes (matching Android commented code)
-                    // This triggers a refresh of the active chat list
-                    DispatchQueue.main.async {
-                        print("🔵 [chatView] Refreshing chat list due to socket update")
-                        print("🔵 [chatView] Before refresh - Total notifications: \(viewModel.chatList.reduce(0) { $0 + $1.notification })")
-                        viewModel.fetchChatList(uid: uid)
-                    }
-                } else {
-                    // Value exists but is not a String (could be other type or null)
-                    print("⚠️ [chatView] Snapshot exists but value is not String. Value type: \(type(of: snapshot.value)), Value: \(String(describing: snapshot.value))")
-                }
-            } else {
-                // Snapshot doesn't exist (null value) - matching Android "No message found"
-                print("⚠️ [chatView] No message found (snapshot doesn't exist)")
-            }
-        } withCancel: { error in
-            // Handle cancellation/error (matching Android onCancelled)
-            print("❌ [chatView] Firebase database error: \(error.localizedDescription)")
-        }
-        
-        // Verify listener was set up
-        if firebaseListenerHandle != nil {
-            print("✅ [chatView] Firebase listener set up successfully with handle: \(firebaseListenerHandle!)")
-            
-            // Also read the current value once to verify the path exists
-            database.child(chattingSocketPath).observeSingleEvent(of: .value) { snapshot in
-                if snapshot.exists() {
-                    print("🔵 [chatView] Initial value at path: \(String(describing: snapshot.value))")
-                } else {
-                    print("⚠️ [chatView] Path exists but has no value (this is normal if no messages yet)")
-                }
-            }
-        } else {
-            print("❌ [chatView] Failed to set up Firebase listener")
-        }
+        // #16h-1: ChatViewModel refreshes the list when the inbox brings something
+        // (no Firebase chattingSocket listener here any more)
+        _ = uid
     }
     
     private func removeChattingSocketListener() {
-        guard let handle = firebaseListenerHandle else { return }
-        
-        let database = Database.database().reference()
-        let chattingSocketPath = "\(Constant.chattingSocket)/\(Constant.SenderIdMy)"
-        
-        print("🔵 [chatView] Removing Firebase listener for path: \(chattingSocketPath)")
-        database.child(chattingSocketPath).removeObserver(withHandle: handle)
         firebaseListenerHandle = nil
     }
     
