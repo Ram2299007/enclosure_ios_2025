@@ -407,18 +407,12 @@ class MessageUploadService {
         var messageMap = model.toDictionary()
         messageMap["timestamp"] = ServerValue.timestamp()
         
-        // Update Firebase (matching Android databaseReference.child(chatKey).child(modelId).setValue)
-        let messagePath = "\(Constant.GROUPCHAT)/\(chatKey)/\(model.id)"
-        
-        database.child(Constant.GROUPCHAT).child(chatKey).child(model.id).setValue(messageMap) { error, _ in
-            if let error = error {
-                print("🚫 Firebase sync failed: \(error.localizedDescription)")
-                completion(false)
-            } else {
-                print("✅ Firebase sync successful for group message")
-                completion(true)
-            }
-        }
+        // #16g-3: the group history lives on the phone (no Firebase copy any more);
+        // members get the message through the inbox (sendGroupToMembersThroughInbox).
+        _ = (database, chatKey)
+        ChatSync.groupMessageSaved(groupId: model.receiverUid, modelId: model.id, body: messageMap,
+                                   ts: Int64(Date().timeIntervalSince1970 * 1000))
+        completion(true)
     }
     
     // MARK: - Update Firebase Realtime Database (matching Android database.updateChildren)

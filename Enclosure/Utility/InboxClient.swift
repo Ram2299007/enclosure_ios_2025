@@ -3,6 +3,8 @@ import Foundation
 extension Notification.Name {
     /// Posted after the local history changed. userInfo: "chatUids", "changed", "removed" ([String]).
     static let inboxUpdated = Notification.Name("InboxClient.inboxUpdated")
+    /// Posted after a group's history on the phone changed. userInfo: "groupId", "modelId".
+    static let groupHistoryUpdated = Notification.Name("ChatSync.groupHistoryUpdated")
 }
 
 /// The user's message inbox on the realtime server (roadmap #16, store-and-forward).
@@ -249,6 +251,61 @@ enum ChatSync {
         return list.compactMap { d in
             let name = d["name"] as? String ?? "", emoji = d["emoji"] as? String ?? ""
             return name.isEmpty || emoji.isEmpty ? nil : EmojiModel(name: name, emoji: emoji)
+        }
+    }
+
+    // MARK: Groups (#16g-3): our group messages live on the phone too, under "grp:<groupId>"
+
+    static func groupChat(_ groupId: String) -> String { "grp:" + groupId }
+
+    /// Firebase push keys carry their creation time (ms) in the first 8 characters.
+    static func pushKeyTime(_ key: String) -> Int64? {
+        let chars = Array("-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz")
+        let k = Array(key)
+        guard k.count >= 8 else { return nil }
+        var t: Int64 = 0
+        for c in k[0..<8] {
+            guard let v = chars.firstIndex(of: c) else { return nil }
+            t = t * 64 + Int64(v)
+        }
+        return (t > 1_400_000_000_000 && t < 4_000_000_000_000) ? t : nil
+    }
+
+    /// A group message of ours (sent, or imported from the old Firebase copy). Firebase field names.
+    static func groupMessageSaved(groupId: String, modelId: String, body: [String: Any], ts: Int64) {
+        guard !groupId.isEmpty, !modelId.isEmpty else { return }
+        var b = body
+        b["modelId"] = modelId
+        b["timestamp"] = ts
+        LocalMessageStore.shared.put(chatUid: groupChat(groupId), modelId: modelId,
+                                     fromUid: b["uid"] as? String ?? "", ts: ts,
+                                     status: LocalMessageStore.statusSent, body: b)
+    }
+
+    static func groupHas(groupId: String, modelId: String) -> Bool {
+        LocalMessageStore.shared.getMessage(chatUid: groupChat(groupId), modelId: modelId) != nil
+    }
+
+    static func groupMessageDeleted(groupId: String, modelId: String) {
+        LocalMessageStore.shared.delete(chatUid: groupChat(groupId), modelId: modelId)
+    }
+
+    static func groupCleared(groupId: String) {
+        LocalMessageStore.shared.clearChat(chatUid: groupChat(groupId))
+    }
+
+    static func groupReactions(groupId: String, modelId: String) -> [EmojiModel] {
+        reactions(otherUid: groupChat(groupId), modelId: modelId)
+    }
+
+    /// Our own reactions on our own group message (they stay on this phone, as before).
+    static func groupReactionsChanged(groupId: String, modelId: String, emojis: [EmojiModel]) {
+        let list = emojis.isEmpty ? [["name": "", "emoji": ""]] : emojis.map { ["name": $0.name, "emoji": $0.emoji] }
+        LocalMessageStore.shared.setReactions(chatUid: groupChat(groupId), modelId: modelId,
+                                              emojiModel: list, emojiCount: emojis.isEmpty ? "" : String(emojis.count))
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .groupHistoryUpdated, object: nil,
+                                            userInfo: ["groupId": groupId, "modelId": modelId])
         }
     }
 

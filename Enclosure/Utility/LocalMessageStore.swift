@@ -148,6 +148,20 @@ final class LocalMessageStore {
         }
     }
 
+    /// Newest first, older than beforeTs, with each row's ts (used for group histories).
+    func pageWithTs(chatUid: String, beforeTs: Int64 = Int64.max, limit: Int = 30) -> [([String: Any], Int64)] {
+        return queue.sync {
+            var out: [([String: Any], Int64)] = []
+            query("SELECT body, ts FROM messages WHERE chat_uid=? AND ts<? ORDER BY ts DESC LIMIT ?",
+                  [chatUid, beforeTs, limit]) { stmt in
+                if let b = sqlite3_column_text(stmt, 0), let d = Self.dict(String(cString: b)) {
+                    out.append((d, sqlite3_column_int64(stmt, 1)))
+                }
+            }
+            return out
+        }
+    }
+
     /// Newest first, older than beforeTs.
     func page(chatUid: String, beforeTs: Int64 = Int64.max, limit: Int = 30) -> [[String: Any]] {
         return queue.sync {

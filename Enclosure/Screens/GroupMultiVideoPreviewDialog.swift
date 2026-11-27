@@ -402,35 +402,9 @@ struct GroupMultiVideoPreviewDialog: View {
     
     /// Check if message exists in Firebase and stop progress bar (matching Android behavior)
     private func checkMessageInFirebaseAndStopProgress(messageId: String, groupId: String) {
-        let database = Database.database().reference()
-        let messageRef = database.child(Constant.GROUPCHAT).child(groupId).child(messageId)
-        
-        print("🔍 [ProgressBar] Checking if video message exists in Firebase: \(messageId)")
-        
-        // Check if message exists in Firebase (matching Android addListenerForSingleValueEvent)
-        messageRef.observeSingleEvent(of: .value) { snapshot in
-            if snapshot.exists() {
-                print("✅ [ProgressBar] Video message confirmed in Firebase, stopping animation and updating receiverLoader")
-                
-                // Remove from pending table (matching Android removePendingMessage)
-                let removed = DatabaseHelper.shared.removePendingMessage(modelId: messageId, receiverUid: groupId)
-                if removed {
-                    print("✅ [PendingMessages] Removed pending video message from SQLite: \(messageId)")
-                }
-                
-                // Update receiverLoader to 1 to stop progress bar (matching Android setIndeterminate(false))
-                let receiverLoaderRef = database.child(Constant.GROUPCHAT).child(groupId).child(messageId).child("receiverLoader")
-                receiverLoaderRef.setValue(1) { error, _ in
-                    if let error = error {
-                        print("🚫 [ProgressBar] Error updating receiverLoader: \(error.localizedDescription)")
-                    } else {
-                        print("✅ [ProgressBar] receiverLoader updated to 1 for video message: \(messageId)")
-                    }
-                }
-            } else {
-                print("⚠️ [ProgressBar] Video message not found in Firebase yet, keeping animation")
-                // Keep receiverLoader as 0, animation continues
-            }
+        // #16g-3: a sent group message is saved in the phone's group history (no Firebase copy)
+        if ChatSync.groupHas(groupId: groupId, modelId: messageId) {
+            _ = DatabaseHelper.shared.removePendingGroupMessage(modelId: messageId, groupId: groupId)
         }
     }
     
