@@ -1679,7 +1679,8 @@ struct ChattingScreen: View {
                             .scaleEffect(sendButtonScale)
                         }
                         .simultaneousGesture(
-                            LongPressGesture(minimumDuration: 0.1)
+                            // Hold (not a tap) to record; 0.1 s turned ordinary taps into recordings.
+                            LongPressGesture(minimumDuration: 0.4)
                                 .onEnded { _ in
                                     handleSendButtonLongPress()
                                 }
@@ -5544,6 +5545,12 @@ struct ChattingScreen: View {
         // Check if multi-select is active (matching Android)
         if selectedAssetIds.count > 0 {
             print("VoiceRecording: Multi-select active, ignoring long press")
+            return
+        }
+
+        // With text typed the button is "send": holding it must not start a voice recording.
+        if !messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            print("VoiceRecording: Text present, ignoring long press")
             return
         }
         
