@@ -11,7 +11,6 @@ import PushKit
 import CallKit
 import UIKit
 import AVFoundation
-import FirebaseDatabase
 import UserNotifications
 import os.log
 

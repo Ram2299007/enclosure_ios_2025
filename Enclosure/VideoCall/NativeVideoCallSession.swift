@@ -10,7 +10,6 @@
 #if !targetEnvironment(simulator)
 import Foundation
 import WebRTC
-import FirebaseDatabase
 import AVFoundation
 import AVKit
 import UIKit

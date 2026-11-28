@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import FirebaseDatabase
 
 struct GroupMultiContactPreviewDialog: View {
     @Environment(\.dismiss) private var dismiss

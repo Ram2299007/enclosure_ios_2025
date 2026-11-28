@@ -268,6 +268,35 @@ enum ChatSync {
 
     static func groupChat(_ groupId: String) -> String { "grp:" + groupId }
 
+    private static let keyLock = NSLock()
+    private static var lastKeyTime: Int64 = 0
+    private static var lastKeyRandom = [Int](repeating: 0, count: 12)
+
+    /// #16h-4: a new message id made on the phone, same 20-char time-ordered format as the
+    /// Firebase push keys used before (same as Android ChatSync.newKey).
+    static func newKey() -> String {
+        let chars = Array("-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz")
+        keyLock.lock(); defer { keyLock.unlock() }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let sameMs = now == lastKeyTime
+        lastKeyTime = now
+        var id = [Character](repeating: "-", count: 20)
+        var t = now
+        for i in stride(from: 7, through: 0, by: -1) {
+            id[i] = chars[Int(t % 64)]
+            t /= 64
+        }
+        if !sameMs {
+            for i in 0..<12 { lastKeyRandom[i] = Int.random(in: 0..<64) }
+        } else {
+            var i = 11
+            while i >= 0 && lastKeyRandom[i] == 63 { lastKeyRandom[i] = 0; i -= 1 }
+            if i >= 0 { lastKeyRandom[i] += 1 }
+        }
+        for i in 0..<12 { id[8 + i] = chars[lastKeyRandom[i]] }
+        return String(id)
+    }
+
     /// Firebase push keys carry their creation time (ms) in the first 8 characters.
     static func pushKeyTime(_ key: String) -> Int64? {
         let chars = Array("-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz")

@@ -1,6 +1,5 @@
 import SwiftUI
 import Combine
-import FirebaseDatabase
 import FirebaseAuth
 
 struct MainActivityOld: View {

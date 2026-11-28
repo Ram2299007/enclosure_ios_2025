@@ -10,7 +10,6 @@ import UIKit
 import Photos
 import PhotosUI
 import AVFoundation
-import FirebaseDatabase
 
 struct GroupChattingScreen: View {
     @Environment(\.dismiss) private var dismiss
@@ -120,8 +119,6 @@ struct GroupChattingScreen: View {
     @State private var lastKey: String? = nil // For pagination (matching Android lastKey)
     @State private var uniqueDates: Set<String> = [] // Track unique dates for date headers
     @State private var initiallyLoadedMessageIds: Set<String> = [] // Prevent duplicates from listener
-    @State private var firebaseListenerHandle: DatabaseHandle? = nil // Firebase listener handle
-    @State private var liveListenerQuery: DatabaseQuery? = nil // live window query (added + changed)
     @State private var liveWindowStartKey: String? = nil // oldest key of the first page
     @State private var hasMoreMessages: Bool = true // Track if there are more messages to load
     @State private var groupOldestTs: Int64? = nil // #16g-3: oldest message shown (phone history paging)
@@ -2797,7 +2794,7 @@ struct GroupChattingScreen: View {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 // Generate modelId (matching Android database.getReference().push().getKey())
-                let modelId = Database.database().reference().childByAutoId().key ?? UUID().uuidString
+                let modelId = ChatSync.newKey()
                 
                 // Get current time (matching Android SimpleDateFormat)
                 let dateFormatter = DateFormatter()
@@ -3109,10 +3106,9 @@ struct GroupChattingScreen: View {
         if !messages.isEmpty { listener?(); return }
         isLoading = true
 
-        // #16g-3: the group history lives on the phone. The old Firebase copy is read once
-        // (import); after that nothing is read from or written to Firebase for this group.
+        // #16g-3: the group history lives on the phone; nothing is read from Firebase.
         let groupId = group.groupId
-        importGroupHistoryOnce(senderRoom: senderRoom, groupId: groupId) {
+        do {
             let rows = LocalMessageStore.shared.pageWithTs(chatUid: ChatSync.groupChat(groupId), limit: 30)
             var list: [GroupChatMessage] = []
             for (row, _) in rows.reversed() {
@@ -3132,28 +3128,6 @@ struct GroupChattingScreen: View {
         }
     }
 
-    /// #16g-3: copy this group's old Firebase history to the phone, once.
-    private func importGroupHistoryOnce(senderRoom: String, groupId: String, done: @escaping () -> Void) {
-        let flag = "groupHistoryImported_\(groupId)"
-        if UserDefaults.standard.bool(forKey: flag) { done(); return }
-        Database.database().reference().child("\(Constant.GROUPCHAT)/\(senderRoom)").observeSingleEvent(of: .value) { snapshot in
-            let children = snapshot.children.allObjects as? [DataSnapshot] ?? []
-            let now = Int64(Date().timeIntervalSince1970 * 1000)
-            for (i, child) in children.enumerated() {
-                guard child.key.count > 1, let d = child.value as? [String: Any] else { continue }
-                let ts = (d["timestamp"] as? NSNumber)?.int64Value
-                    ?? ChatSync.pushKeyTime(child.key) ?? (now - Int64(children.count - i))
-                ChatSync.groupMessageSaved(groupId: groupId, modelId: child.key, body: d, ts: ts)
-            }
-            UserDefaults.standard.set(true, forKey: flag)
-            NSLog("📥 [LocalStore] Imported \(children.count) group messages for \(groupId)")
-            done()
-        } withCancel: { error in
-            NSLog("⚠️ [LocalStore] Group import failed (will retry next time): \(error.localizedDescription)")
-            done()
-        }
-    }
-    
     // MARK: - Attach Full Listener for Real-time Updates (matching ChattingScreen)
     private func attachFullListener(senderRoom: String) {
         // #16g-3: no Firebase listener; our group messages are saved on the phone when sent
@@ -3161,89 +3135,7 @@ struct GroupChattingScreen: View {
     }
     
     // MARK: - Handle Child Added (matching Android onChildAdded)
-    private func handleChildAdded(snapshot: DataSnapshot, senderRoom: String) {
-        guard let messageDict = snapshot.value as? [String: Any] else {
-            print("🚫 [handleChildAdded] Invalid message data")
-                return
-            }
-            
-        do {
-            // Parse GroupChatMessage from Firebase snapshot
-            let messageId = snapshot.key
-            var groupMessage = try parseGroupMessageFromDict(messageDict, messageId: messageId)
-            
-            // Remove message from group pending table if it exists in Firebase (matching Android removePendingGroupMessage)
-            DatabaseHelper.shared.removePendingGroupMessage(modelId: messageId, groupId: group.groupId)
-            
-            // Check if message already exists
-            if let existingIndex = messages.firstIndex(where: { $0.id == messageId }) {
-                // Update existing message (matching Android)
-                DispatchQueue.main.async {
-                    self.messages[existingIndex] = groupMessage
-                    print("📱 [handleChildAdded] Updated existing message with ID: \(messageId)")
-                }
-            } else {
-                // Add new message (matching Android)
-                // Format date with unique date logic (matching Android uniqueDates.add)
-                let uniqDate = groupMessage.currentDate ?? ""
-                let formattedDate = uniqueDates.insert(uniqDate).inserted ? uniqDate : ":\(uniqDate)"
-                groupMessage.currentDate = formattedDate
-                
-                DispatchQueue.main.async {
-                    self.messages.append(groupMessage)
-                    
-                    // Update lastKey if this is the oldest message (for pagination)
-                    if self.lastKey == nil || messageId < self.lastKey! {
-                        self.lastKey = messageId
-                    }
-                    
-                    // Hide scroll down button when new message arrives (matching ChattingScreen)
-                    self.showScrollDownButton = false
-                    self.isLastItemVisible = true
-                    self.downArrowCount = 0
-                    self.showDownArrowCount = false
-                    
-                    // Scroll to bottom (matching Android scrollToPosition)
-                    // This will be handled by ScrollViewReader onChange
-                    print("📱 [handleChildAdded] Added new message with ID: \(messageId)")
-                }
-            }
-        } catch {
-            print("🚫 [handleChildAdded] Error parsing message: \(error.localizedDescription)")
-        }
-    }
-    
     // MARK: - Handle Child Changed (matching Android onChildChanged)
-    private func handleChildChanged(snapshot: DataSnapshot) {
-        guard let messageDict = snapshot.value as? [String: Any] else {
-            return
-        }
-        
-        let messageId = snapshot.key
-        
-        // Update receiverLoader if it changed (matching Android adapter update)
-        if let receiverLoader = messageDict["receiverLoader"] as? Int {
-            DispatchQueue.main.async {
-                self.messageReceiverLoaders[messageId] = receiverLoader
-                print("📱 [handleChildChanged] Updated receiverLoader to \(receiverLoader) for message: \(messageId)")
-            }
-        }
-        
-        do {
-            let updatedMessage = try parseGroupMessageFromDict(messageDict, messageId: messageId)
-            
-            // Find and update message (matching Android)
-            if let index = messages.firstIndex(where: { $0.id == messageId }) {
-                DispatchQueue.main.async {
-                    self.messages[index] = updatedMessage
-                    print("📱 [handleChildChanged] Updated message with ID: \(messageId)")
-                }
-            }
-                } catch {
-            print("🚫 [handleChildChanged] Error parsing message: \(error.localizedDescription)")
-        }
-    }
-    
     // MARK: - Parse Group Message from Dictionary
     private func parseGroupMessageFromDict(_ dict: [String: Any], messageId: String) throws -> GroupChatMessage {
         // Parse GroupChatMessage from Firebase dictionary (matching Android snapshot.getValue)
@@ -3411,15 +3303,7 @@ struct GroupChattingScreen: View {
     
     // MARK: - Remove Firebase Listeners
     private func removeFirebaseListeners() {
-        if let handle = firebaseListenerHandle {
-            let database = Database.database().reference()
-            let senderRoom = getSenderRoom()
-            let chatPath = "\(Constant.GROUPCHAT)/\(senderRoom)"
-            database.child(chatPath).removeObserver(withHandle: handle)
-            firebaseListenerHandle = nil
-        }
-        liveListenerQuery?.removeAllObservers()
-        liveListenerQuery = nil
+        // #16g-3: no Firebase listeners to remove
     }
     
     // MARK: - Handle Half Swipe Reply
@@ -4273,7 +4157,6 @@ struct GroupMessageLongPressDialog: View {
     @State private var displayEmojis: [DisplayEmoji] = [] // Combined static + Firebase emojis for display
     @State private var isLoadingEmojis: Bool = false
     @State private var showEmojiPicker: Bool = false
-    @State private var emojiListenerHandle: DatabaseHandle?
     
     // Animation state for Android-style unfold animation
     @State private var rotationAngle: Double = 0.0
@@ -5749,7 +5632,6 @@ struct GroupMessageLongPressDialog: View {
     }
     
     private func removeEmojiListener() {
-        emojiListenerHandle = nil   // #16g-3: no Firebase listener
     }
     
     private func fetchAvailableEmojis() {

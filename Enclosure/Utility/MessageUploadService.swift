@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import FirebaseDatabase
 import Alamofire
 import Security
 import CommonCrypto
@@ -392,7 +391,6 @@ class MessageUploadService {
     
     // MARK: - Update Firebase Realtime Database for Groups (matching Android GroupMessageUploadService.writeToRealtimeDatabase)
     private func updateGroupFirebaseDatabase(model: GroupChatMessage, completion: @escaping (Bool) -> Void) {
-        let database = Database.database().reference()
         
         // Create chatKey (matching Android: senderId + groupId)
         let chatKey = (model.uid + model.receiverUid).replacingOccurrences(of: ".", with: "_")
@@ -405,11 +403,11 @@ class MessageUploadService {
         
         // Convert model to dictionary (matching Android group_messageModel.toMap())
         var messageMap = model.toDictionary()
-        messageMap["timestamp"] = ServerValue.timestamp()
+        messageMap["timestamp"] = Int64(Date().timeIntervalSince1970 * 1000)
         
         // #16g-3: the group history lives on the phone (no Firebase copy any more);
         // members get the message through the inbox (sendGroupToMembersThroughInbox).
-        _ = (database, chatKey)
+        _ = chatKey
         ChatSync.groupMessageSaved(groupId: model.receiverUid, modelId: model.id, body: messageMap,
                                    ts: Int64(Date().timeIntervalSince1970 * 1000))
         completion(true)
@@ -417,7 +415,6 @@ class MessageUploadService {
     
     // MARK: - Update Firebase Realtime Database (matching Android database.updateChildren)
     private func updateFirebaseDatabase(model: ChatMessage, completion: @escaping (Bool) -> Void) {
-        let database = Database.database().reference()
         
         // Create senderRoom and receiverRoom (matching Android)
         let senderRoom = model.uid + model.receiverId
@@ -428,7 +425,7 @@ class MessageUploadService {
         
         // Convert model to dictionary (matching Android model.toMap())
         var senderMap = modelToDictionary(model: model)
-        senderMap["timestamp"] = ServerValue.timestamp()
+        senderMap["timestamp"] = Int64(Date().timeIntervalSince1970 * 1000)
         
         // Update selectionBunch if available
         if let selectionBunch = model.selectionBunch, !selectionBunch.isEmpty {
@@ -444,7 +441,7 @@ class MessageUploadService {
         }
         
         var receiverMap = modelToDictionary(model: model)
-        receiverMap["timestamp"] = ServerValue.timestamp()
+        receiverMap["timestamp"] = Int64(Date().timeIntervalSince1970 * 1000)
         
         // Update selectionBunch for receiver
         if let selectionBunch = model.selectionBunch, !selectionBunch.isEmpty {

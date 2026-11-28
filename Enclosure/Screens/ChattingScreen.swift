@@ -8,7 +8,6 @@
 import SwiftUI
 import Photos
 import PhotosUI
-import FirebaseDatabase
 import QuartzCore
 import UIKit
 import AVFoundation
@@ -80,8 +79,6 @@ struct ChattingScreen: View {
     @State private var isLoadingMore: Bool = false // Track pagination loading state
     @State private var initialLoadDone: Bool = false
     /// #16g: the chat runs from the phone's history; no Firebase live listener.
-    @State private var localHistoryMode: Bool = true
-    @State private var fullListenerAttached: Bool = false
     @State private var hasScrolledToBottom: Bool = false // Track if we've scrolled to bottom initially
     @State private var initiallyLoadedMessageIds: Set<String> = [] // Track message IDs loaded in initial fetch
     @State private var oldestInitialTimestamp: TimeInterval = 0 // Track oldest timestamp from initial load
@@ -97,9 +94,6 @@ struct ChattingScreen: View {
     @State private var hasPerformedInitialScroll: Bool = false // Track if initial scroll has been performed
     @State private var pendingInitialScrollId: String? = nil // Message ID to scroll to once ready
     @State private var allowAnimatedScroll: Bool = false // Enable animated scrolls after initial scroll completes
-    @State private var firebaseListenerHandle: DatabaseHandle?
-    @State private var firebaseChildListenerHandle: DatabaseHandle?
-    @State private var fullListenerQuery: DatabaseQuery?
     @State private var scrollViewProxy: ScrollViewProxy? = nil // Hold proxy for manual scrolls (down arrow)
     @State private var showScrollDownButton: Bool = false // Show when user is away from bottom
     @State private var isLastItemVisible: Bool = false // Track if last message is visible (matching Android)
@@ -114,7 +108,6 @@ struct ChattingScreen: View {
     @State private var emojiReactionsMessage: ChatMessage? = nil
     @State private var emojiReactionsList: [EmojiModel] = []
     @State private var isLoadingEmojiReactions: Bool = false
-    @State private var emojiReactionsListenerHandle: DatabaseHandle?
     
     // Typing indicator state (matching Android)
     @State private var isTyping: Bool = false
@@ -2975,114 +2968,12 @@ struct ChattingScreen: View {
         print("📱 [fetchMessages] Fetching messages for room: \(receiverRoom)")
         
         if !initialLoadDone {
-            // #16g: bring this chat's Firebase history to the phone once; afterwards the chat
-            // runs only from the phone (new messages come through the inbox).
-            if !historyImported(contact.uid) {
-                importHistoryOnce(receiverRoom: receiverRoom, listener: listener)
-                return
-            }
+            // #16g: the chat runs only from the phone (new messages come through the inbox)
             showLocalFirstPage(loadLocalMessages(), receiverRoom: receiverRoom, listener: listener)
             return
         }
-        // Already loaded once (#16g: the live listener is off in phone-history mode)
-        do {
-            // Already loaded once, just make sure full listener is attached (matching Android)
-            print("📱 [fetchMessages] Phase 2: Full listener already attached.")
-            // 🚀 ALWAYS ATTACH LISTENER FOR REAL-TIME MESSAGES
-            attachFullListener(receiverRoom: receiverRoom)
-            listener?()
-        }
-    }
-    
-    /// Attach full listener for real-time message updates (matching Android attachFullListener)
-    private func attachFullListener(receiverRoom: String) {
-        if localHistoryMode { return }   // #16g: new messages, reactions and deletes come through the inbox
-        if fullListenerAttached {
-            print("📱 [attachFullListener] Full listener already attached, skipping.")
-            return // Prevent duplicate listeners
-        }
-        
-        print("📱 [attachFullListener] 🚀 Attaching full listener to room: \(receiverRoom)")
-        fullListenerAttached = true
-        
-        let database = Database.database().reference()
-        let chatPath = "\(Constant.CHAT)/\(receiverRoom)"
-
-        // Live updates only from the oldest loaded message onward (new messages, edits,
-        // reactions, deletes on screen); older pages come from loadMore(). Without this bound
-        // (and with keepSynced) every open downloaded the whole conversation.
-        var fullQuery = database.child(chatPath)
-            .queryOrdered(byChild: "timestamp")
-        if oldestInitialTimestamp > 0 {
-            fullQuery = fullQuery.queryStarting(atValue: oldestInitialTimestamp)
-        }
-        fullListenerQuery = fullQuery
-        
-        // Listen for child added events (matching Android addChildEventListener.onChildAdded)
-        firebaseChildListenerHandle = fullQuery.observe(.childAdded) { snapshot in
-            print("📱 [onChildAdded] 🚀 REAL-TIME: Child added with key: \(snapshot.key)")
-            self.handleChildAdded(snapshot: snapshot, receiverRoom: receiverRoom)
-        }
-        
-        // Listen for child changed events (matching Android onChildChanged)
-        fullQuery.observe(.childChanged) { snapshot in
-            let changedKey = snapshot.key
-            
-            // Skip typing indicator node (matching Android)
-            if changedKey == "typing" {
-                print("📱 [onChildChanged] Skipping typing indicator node")
-                return
-            }
-            
-            if let messageDict = snapshot.value as? [String: Any],
-               let updatedModel = self.parseMessageFromDict(messageDict, messageId: changedKey) {
-                
-                // Handle Text, Image, Video, Document, and Contact datatype messages
-                if updatedModel.dataType == Constant.Text || updatedModel.dataType == Constant.img || updatedModel.dataType == Constant.video || updatedModel.dataType == Constant.doc || updatedModel.dataType == Constant.contact || updatedModel.dataType == Constant.voiceAudio {
-                    // Find and update existing message (matching Android)
-                    if let index = self.messages.firstIndex(where: { $0.id == changedKey }) {
-                        let oldModel = self.messages[index]
-                        
-                        // Check if message actually changed (matching Android)
-                        let isChanged = oldModel.message != updatedModel.message ||
-                                      oldModel.emojiCount != updatedModel.emojiCount ||
-                                      oldModel.emojiModel != updatedModel.emojiModel ||
-                                      oldModel.timestamp != updatedModel.timestamp ||
-                                      oldModel.document != updatedModel.document ||
-                                      oldModel.receiverLoader != updatedModel.receiverLoader // Check receiverLoader changes
-                        
-                        if isChanged {
-                            DispatchQueue.main.async {
-                                self.messages[index] = updatedModel
-                                
-                                // Log receiverLoader changes (progress bar visibility)
-                                if oldModel.receiverLoader != updatedModel.receiverLoader {
-                                    print("📱 [onChildChanged] receiverLoader changed from \(oldModel.receiverLoader) to \(updatedModel.receiverLoader) for message: \(changedKey)")
-                                    if updatedModel.receiverLoader == 1 {
-                                        print("✅ [ProgressBar] ✅ Progress bar HIDDEN - message confirmed in Firebase (receiverLoader: 0 → 1)")
-                                    } else if updatedModel.receiverLoader == 0 {
-                                        print("🔍 [ProgressBar] ⚠️ Progress bar SHOWN - message is pending (receiverLoader: \(oldModel.receiverLoader) → 0)")
-                                    }
-                                }
-                                
-                                print("📱 [onChildChanged] Message updated for key: \(changedKey)")
-                            }
-                        } else {
-                            print("📱 [onChildChanged] No meaningful change → update skipped: \(changedKey)")
-                        }
-                    }
-                }
-            }
-        }
-        
-        // Listen for child removed events (matching Android onChildRemoved)
-        fullQuery.observe(.childRemoved) { snapshot in
-            print("📱 [onChildRemoved] Child removed with key: \(snapshot.key)")
-            self.handleChildRemoved(snapshot: snapshot)
-        }
-        
-        // Add typing indicator listener (matching Android setupTypingListener)
-        setupTypingIndicatorListener(receiverRoom: receiverRoom)
+        isLoading = false
+        listener?()
     }
     
     /// Setup typing indicator listener (matching Android setupTypingListener)
@@ -3146,29 +3037,6 @@ struct ChattingScreen: View {
         print("✅ [TypingIndicator] Typing indicator removed from message list")
     }
     
-    /// Handle child added event (matching Android handleChildAdded)
-    private func handleChildAdded(snapshot: DataSnapshot, receiverRoom: String) {
-        guard snapshot.exists() else {
-            print("⚠️ [handleChildAdded] DataSnapshot does not exist")
-            return
-        }
-        
-        let key = snapshot.key
-        
-        // Skip typing indicator node (matching Android)
-        if key == "typing" {
-            print("📱 [handleChildAdded] Skipping typing indicator node")
-            return
-        }
-        
-        // Parse message from snapshot (matching Android dataSnapshot.getValue(messageModel.class))
-        guard let messageDict = snapshot.value as? [String: Any],
-              let parsed = parseMessageFromDict(messageDict, messageId: key) else {
-            return
-        }
-        persistLocal(messageDict, id: key)   // #16: keep every message we see in the phone's history
-        handleNewMessage(parsed)
-    }
 
     /// Puts a new or replaced message on screen (from Firebase or from the inbox).
     private func handleNewMessage(_ incoming: ChatMessage) {
@@ -3314,20 +3182,6 @@ struct ChattingScreen: View {
         }
     }
     
-    /// Handle child removed event (matching Android handleChildRemoved)
-    private func handleChildRemoved(snapshot: DataSnapshot) {
-        let key = snapshot.key
-        
-        DispatchQueue.main.async {
-            // Remove message from list if it exists (matching Android)
-            if let index = self.messages.firstIndex(where: { $0.id == key }) {
-                self.messages.remove(at: index)
-                print("📱 [handleChildRemoved] Removed message with key: \(key)")
-                self.updateEmptyState(isEmpty: self.messages.isEmpty)
-            }
-        }
-    }
-    
     /// Parse message from Firebase dictionary (matching Android messageModel parsing)
     // MARK: - #16 phone history (LocalMessageStore) and the message inbox
 
@@ -3359,9 +3213,6 @@ struct ChattingScreen: View {
         .sorted { $0.timestamp < $1.timestamp }
     }
 
-    private func historyImported(_ chatUid: String) -> Bool {
-        UserDefaults.standard.bool(forKey: "historyImported_\(chatUid)")
-    }
 
     /// Show the first page (from the phone) and finish the initial load.
     private func showLocalFirstPage(_ localList: [ChatMessage], receiverRoom: String, listener: (() -> Void)?) {
@@ -3382,46 +3233,6 @@ struct ChattingScreen: View {
         }
     }
 
-    /// Download this chat's whole Firebase history once and keep it on the phone; after this
-    /// the chat never reads Firebase again. If it fails (offline), use the old Firebase loading.
-    private func importHistoryOnce(receiverRoom: String, listener: (() -> Void)?) {
-        let chat = contact.uid
-        let me = Constant.SenderIdMy
-        Database.database().reference().child("\(Constant.CHAT)/\(receiverRoom)").observeSingleEvent(of: .value) { snapshot in
-            var rows: [(String, [String: Any])] = []
-            for case let child as DataSnapshot in snapshot.children {
-                let key = child.key
-                guard key.count > 1, key != "typing", var d = child.value as? [String: Any] else { continue }
-                d["modelId"] = key
-                rows.append((key, d))
-            }
-            DispatchQueue.global(qos: .userInitiated).async {
-                for (key, d0) in rows {
-                    var d = d0
-                    let from = d["uid"] as? String ?? ""
-                    let ts = (d["timestamp"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000)
-                    d["timestamp"] = ts
-                    LocalMessageStore.shared.put(chatUid: chat, modelId: key, fromUid: from, ts: ts,
-                                                 status: from == me ? LocalMessageStore.statusSent : LocalMessageStore.statusReceived, body: d)
-                }
-                UserDefaults.standard.set(true, forKey: "historyImported_\(chat)")
-                NSLog("📥 [LocalStore] Imported \(rows.count) messages for chat \(chat)")
-                DispatchQueue.main.async {
-                    self.showLocalFirstPage(self.loadLocalMessages(), receiverRoom: receiverRoom, listener: listener)
-                }
-            }
-        } withCancel: { error in
-            NSLog("⚠️ [LocalStore] History import failed, using Firebase: \(error.localizedDescription)")
-            DispatchQueue.main.async {
-                // Show what the phone has and follow Firebase live for this visit
-                self.localHistoryMode = false
-                self.showLocalFirstPage(self.loadLocalMessages(), receiverRoom: receiverRoom, listener: listener)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    self.attachFullListener(receiverRoom: receiverRoom)
-                }
-            }
-        }
-    }
 
     /// Older messages from the phone's history.
     private func loadMoreFromPhone() {
@@ -3592,22 +3403,6 @@ struct ChattingScreen: View {
     
     /// Remove Firebase listeners (matching Android cleanup)
     private func removeFirebaseListeners() {
-        let database = Database.database().reference()
-        let receiverUid = contact.uid
-        let uid = Constant.SenderIdMy
-        let receiverRoom = receiverUid + uid
-        let chatPath = "\(Constant.CHAT)/\(receiverRoom)"
-        
-        if let handle = firebaseChildListenerHandle {
-            database.child(chatPath).removeObserver(withHandle: handle)
-            firebaseChildListenerHandle = nil
-            print("📱 [removeFirebaseListeners] Removed child listener")
-        }
-        // Also the changed/removed observers on the live window query.
-        fullListenerQuery?.removeAllObservers()
-        fullListenerQuery = nil
-        fullListenerAttached = false
-        
         // Clear our "typing" and leave the typing room
         clearTypingStatus()
         typingChannel?.stop()
@@ -3616,7 +3411,6 @@ struct ChattingScreen: View {
         // Remove typing indicator from message list
         removeTypingIndicatorFromMessageList()
         
-        fullListenerAttached = false
     }
     
     /// Update empty state (matching Android updateEmptyState)
@@ -3638,144 +3432,8 @@ struct ChattingScreen: View {
         
         isLoadingMore = true
 
-        if localHistoryMode {   // #16g: older pages come from the phone's history
-            loadMoreFromPhone()
-            return
-        }
-
-        let database = Database.database().reference()
-        let chatPath = "\(Constant.CHAT)/\(receiverRoom)"
-        
-        var query: DatabaseQuery
-        
-        guard let lastTs = lastTimestamp else {
-            // No lastTimestamp means we shouldn't be calling loadMore
-            print("📱 [loadMore] No lastTimestamp, skipping")
-            isLoadingMore = false
-            hasMoreMessages = false
-            return
-        }
-        
-        // ✅ Load older messages than the currently oldest (matching Android endBefore)
-        // Firebase iOS: Use queryEnding(atValue:) with exclusive end to get messages before timestamp
-        // We'll query a larger set and filter to get exactly PAGE_SIZE older messages
-        query = database.child(chatPath)
-            .queryOrdered(byChild: "timestamp")
-            .queryEnding(atValue: lastTs - 0.001, childKey: nil) // Messages before lastTimestamp
-            .queryLimited(toLast: PAGE_SIZE * 3) // Get more to account for filtering and ensure we have enough
-        
-        query.observeSingleEvent(of: .value) { snapshot in
-            
-            print("📱 [loadMore] Fetched \(snapshot.childrenCount) older messages")
-            
-            var fetchedNewMessages: [ChatMessage] = []
-            var newLastTimestamp: TimeInterval? = nil
-            
-            guard let children = snapshot.children.allObjects as? [DataSnapshot] else {
-                DispatchQueue.main.async {
-                    self.isLoadingMore = false
-                }
-                return
-            }
-            
-            for child in children {
-                let childKey = child.key
-                
-                // Skip typing indicator node (matching Android)
-                if childKey == "typing" {
-                    continue
-                }
-                
-                // Skip invalid keys (matching Android)
-                if childKey.count <= 1 || childKey == ":" {
-                    continue
-                }
-                
-                // Parse message from snapshot
-                if let messageDict = child.value as? [String: Any],
-                   let model = self.parseMessageFromDict(messageDict, messageId: childKey) {
-                    self.persistLocal(messageDict, id: childKey)
-                    
-                    // Add Text, Image, Video, Document, and Contact datatype messages
-                    if model.dataType == Constant.Text || model.dataType == Constant.img || model.dataType == Constant.video || model.dataType == Constant.doc || model.dataType == Constant.contact {
-                        // ✅ Filter: only add messages older than lastTimestamp (matching Android endBefore)
-                        if model.timestamp < lastTs {
-                            // ✅ Avoid duplicate messages (matching Android)
-                            let exists = self.messages.contains { $0.id == model.id }
-                            
-                            if !exists {
-                                fetchedNewMessages.append(model)
-                                
-                                // ✅ Track the oldest timestamp (matching Android)
-                                let ts = model.timestamp
-                                if newLastTimestamp == nil || ts < newLastTimestamp! {
-                                    newLastTimestamp = ts
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // ✅ Merge results (matching Android)
-            if !fetchedNewMessages.isEmpty {
-                // Update lastTimestamp for next pagination
-                if let newLastTs = newLastTimestamp {
-                    DispatchQueue.main.async {
-                        self.lastTimestamp = newLastTs
-                        self.hasMoreMessages = true // There might be more messages
-                    }
-                }
-                
-                // Merge: prepend new messages (matching Android combinedList)
-                var combinedList: [ChatMessage] = []
-                combinedList.append(contentsOf: fetchedNewMessages)
-                combinedList.append(contentsOf: self.messages)
-                
-                // ✅ Ensure chronological order (matching Android Collections.sort)
-                combinedList.sort { $0.timestamp < $1.timestamp }
-                
-                // ✅ Update messages array (matching Android messageList)
-                DispatchQueue.main.async {
-                    // Store the first message ID before update to maintain scroll position
-                    let firstMessageId = self.messages.first?.id
-                    
-                    self.messages = combinedList
-                    
-                    // Update unique dates
-                    for message in fetchedNewMessages {
-                        if let date = message.currentDate {
-                            self.uniqueDates.insert(date)
-                        }
-                    }
-                    
-                    print("📱 [loadMore] Loaded \(fetchedNewMessages.count) older messages, total: \(combinedList.count)")
-                    
-                    // Scroll to maintain position after a delay to allow layout update
-                    if let firstId = firstMessageId {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                            // Scroll will be handled by ScrollViewReader if needed
-                            // For now, just update the list - scroll position should be maintained automatically
-                        }
-                    }
-                }
-            } else {
-                print("📱 [loadMore] No more older messages to load")
-                // Mark that there are no more messages if we got 0 results
-                DispatchQueue.main.async {
-                    self.hasMoreMessages = false
-                }
-            }
-            
-            DispatchQueue.main.async {
-                self.isLoadingMore = false
-            }
-        } withCancel: { error in
-            print("🚫 [loadMore] Error loading more messages: \(error.localizedDescription)")
-            DispatchQueue.main.async {
-                self.isLoadingMore = false
-            }
-        }
+        // #16g: older pages come from the phone's history
+        loadMoreFromPhone()
     }
     
     /// Scroll to the bottom message, optionally animated (mirrors Android smooth scroll)
@@ -17358,7 +17016,6 @@ struct MessageLongPressDialog: View {
     @State private var displayEmojis: [DisplayEmoji] = [] // Combined static + Firebase emojis for display
     @State private var isLoadingEmojis: Bool = false
     @State private var showEmojiPicker: Bool = false
-    @State private var emojiListenerHandle: DatabaseHandle?
     
     // Animation state for Android-style unfold animation
     // Initial values: sender starts at -45°, receiver at 45°, both scale from 0
@@ -18880,7 +18537,6 @@ struct MessageLongPressDialog: View {
     
     // Remove Firebase listener
     private func removeEmojiListener() {
-        emojiListenerHandle = nil   // #16g-2: nothing to remove (no Firebase listener)
     }
     
     // Fetch available emojis from API (matching Android Webservice.get_emojiAdd)
@@ -19169,7 +18825,6 @@ extension ChattingScreen {
     
     // Remove emoji reactions listener
     func removeEmojiReactionsListener() {
-        emojiReactionsListenerHandle = nil   // #16g-2: nothing to remove (no Firebase listener)
     }
 }
 

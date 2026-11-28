@@ -8,7 +8,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import QuickLook
-import FirebaseDatabase
 
 struct GroupMultiDocumentPreviewDialog: View {
     @Environment(\.dismiss) private var dismiss

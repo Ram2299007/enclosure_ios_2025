@@ -1,6 +1,5 @@
 #if !targetEnvironment(simulator)
 import Foundation
-import FirebaseDatabase
 import AVFoundation
 import AudioToolbox
 import UIKit

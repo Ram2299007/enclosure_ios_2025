@@ -9,7 +9,6 @@ import SwiftUI
 import AVFoundation
 import AVKit
 import Photos
-import FirebaseDatabase
 
 // MARK: - Group Multi-Video Preview Dialog (matching MultiVideoPreviewDialog design)
 struct GroupMultiVideoPreviewDialog: View {

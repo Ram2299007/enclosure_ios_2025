@@ -9,7 +9,6 @@ import Foundation
 import UIKit
 import FirebaseCore
 import FirebaseMessaging
-import FirebaseDatabase
 import UserNotifications
 
 class FirebaseManager: NSObject, ObservableObject {
@@ -29,8 +28,6 @@ class FirebaseManager: NSObject, ObservableObject {
         // This method can be used for additional setup if needed
         Messaging.messaging().delegate = self
         
-        // Configure Realtime Database
-        Database.database().isPersistenceEnabled = true // Set to true if you want offline persistence
         
         // Listen for APNs token received notification
         NotificationCenter.default.addObserver(

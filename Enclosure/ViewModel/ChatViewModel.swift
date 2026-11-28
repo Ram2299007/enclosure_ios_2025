@@ -7,7 +7,6 @@
 
 
 import Foundation
-import FirebaseDatabase
 
 private enum ChatCacheFallbackReason: CustomStringConvertible {
     case prefetch
@@ -36,7 +35,7 @@ class ChatViewModel: ObservableObject {
     private let networkMonitor = NetworkMonitor.shared
     
     // Firebase listener handle
-    private var firebaseListenerHandle: DatabaseHandle?   // set (0) while the inbox observer is active
+    private var firebaseListenerHandle: UInt?   // set (0) while the inbox observer is active
     private var inboxObserver: NSObjectProtocol?           // #16h-1
     private var inboxRefreshWork: DispatchWorkItem?
     private var isRefreshingFromSocket = false // Prevent recursive calls

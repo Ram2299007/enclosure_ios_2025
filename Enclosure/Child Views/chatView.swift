@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import FirebaseDatabase
 import UIKit
 
 struct chatView: View {
@@ -24,7 +23,6 @@ struct chatView: View {
     @State private var navigateToDummyChatScreen: Bool = false
     
     // Firebase listener handle
-    @State private var firebaseListenerHandle: DatabaseHandle?
     @State private var showSessionEndedDialog: Bool = false
     @State private var didCheckSessionStatus: Bool = false
     @State private var lastUpdateTimestamp: Date = Date() // Force UI refresh trigger
@@ -469,7 +467,6 @@ struct chatView: View {
     }
     
     private func removeChattingSocketListener() {
-        firebaseListenerHandle = nil
     }
     
     private func checkSessionStatus() {
