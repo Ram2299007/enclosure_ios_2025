@@ -268,6 +268,22 @@ enum ChatSync {
 
     static func groupChat(_ groupId: String) -> String { "grp:" + groupId }
 
+    /// WhatsApp model: the server keeps no message text, so the chat list preview comes from
+    /// this phone's history. Text of the newest message with this user, or nil when the newest
+    /// one is not a text message (the list then shows Photo/Video/... from dataType).
+    static func lastTextPreview(_ otherUid: String) -> String? {
+        guard let last = LocalMessageStore.shared.page(chatUid: otherUid, limit: 1).first,
+              (last["dataType"] as? String) == "Text" else { return nil }
+        return last["message"] as? String
+    }
+
+    /// Same as lastTextPreview for a group (our own group history on this phone).
+    static func groupLastTextPreview(_ groupId: String) -> String? {
+        guard let last = LocalMessageStore.shared.page(chatUid: groupChat(groupId), limit: 1).first,
+              (last["dataType"] as? String) == "Text" else { return nil }
+        return last["message"] as? String
+    }
+
     private static let keyLock = NSLock()
     private static var lastKeyTime: Int64 = 0
     private static var lastKeyRandom = [Int](repeating: 0, count: 12)

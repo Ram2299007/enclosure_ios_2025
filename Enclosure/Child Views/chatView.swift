@@ -393,8 +393,10 @@ struct chatView: View {
         // Matching Android adapter logic: lines 305-422
         // Android drawables: gallery, videopng, mike, contact, documentsvg
         private var captionContent: (text: String, imageName: String?) {
+            // The server keeps no message text (WhatsApp model): the preview comes from this phone.
+            let message = ChatSync.lastTextPreview(chat.uid) ?? chat.message
             // If message is empty, show dataType-specific text and image icon
-            if chat.message.isEmpty {
+            if message.isEmpty {
                 switch chat.dataType {
                 case "img":
                     return ("Photo", "gallery") // R.drawable.gallery
@@ -418,9 +420,9 @@ struct chatView: View {
                 // If message is not empty, show the message text (truncated to 25 chars)
                 // Android: lines 416-421
                 // For doc type with message, it might be a filename
-                if chat.dataType == "doc" && chat.message != "doc" {
+                if chat.dataType == "doc" && message != "doc" {
                     // Show filename from message field
-                    let fileName = chat.message
+                    let fileName = message
                     if fileName.count > 25 {
                         return (String(fileName.prefix(25)) + "...", "documentsvg")
                     } else {
@@ -428,7 +430,7 @@ struct chatView: View {
                     }
                 } else {
                     // Regular message text
-                    let messageText = chat.message
+                    let messageText = message
                     if messageText.count > 25 {
                         return (String(messageText.prefix(25)) + "...", nil)
                     } else {
@@ -784,7 +786,9 @@ struct chatView: View {
         var chat: UserActiveContactModel
         
         private var captionContent: (text: String, imageName: String?) {
-            if chat.message.isEmpty {
+            // The server keeps no message text (WhatsApp model): the preview comes from this phone.
+            let message = ChatSync.lastTextPreview(chat.uid) ?? chat.message
+            if message.isEmpty {
                 switch chat.dataType {
                 case "img":
                     return ("Photo", "gallery")
@@ -802,15 +806,15 @@ struct chatView: View {
                     return ("File", "documentsvg")
                 }
             } else {
-                if chat.dataType == "doc" && chat.message != "doc" {
-                    let fileName = chat.message
+                if chat.dataType == "doc" && message != "doc" {
+                    let fileName = message
                     if fileName.count > 25 {
                         return (String(fileName.prefix(25)) + "...", "documentsvg")
                     } else {
                         return (fileName, "documentsvg")
                     }
                 } else {
-                    let messageText = chat.message
+                    let messageText = message
                     if messageText.count > 25 {
                         return (String(messageText.prefix(25)) + "...", nil)
                     } else {
