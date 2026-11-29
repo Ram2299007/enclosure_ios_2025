@@ -96,6 +96,12 @@ enum E2EKeys {
         return peerKeys[uid]
     }
 
+    /// Cached public key of `uid` (even if due for a refresh), or nil. No network.
+    static func cachedPublicKey(of uid: String) -> Data? {
+        lock.lock(); defer { lock.unlock() }
+        return peerKeys[uid]
+    }
+
     /// Forget a cached key, e.g. after a message failed to open (they may have a new phone).
     static func forget(_ uid: String) {
         lock.lock(); peerFetchedAt.removeValue(forKey: uid); lock.unlock()

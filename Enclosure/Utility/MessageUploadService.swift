@@ -714,6 +714,7 @@ class MessageUploadService {
             requestJson["senderTokenReply"] = self.safeString(myFcmToken)
             requestJson["userFcmToken"] = self.safeString(userFTokenKey) // Backend uses deviceToken for userFcmTokenPower
             
+            E2EPush.seal(&requestJson)   // #18c: content only end-to-end encrypted
             print("📲 [SEND_NOTIFICATION_API] Notification request JSON for modelId: \(model.id): \(requestJson)")
             
             // Send POST request (matching Android OkHttp POST)
