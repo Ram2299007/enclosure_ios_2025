@@ -21,26 +21,54 @@ enum E2EKeys {
     private static var peerKeys: [String: Data] = [:]
     private static var peerFetchedAt: [String: Date] = [:]
 
+    /// Shared with the Notification Service Extension (it opens encrypted pushes, #18c-2).
+    /// An app group id works as a keychain access group for apps in that group.
+    static let sharedGroup = "group.com.enclosure.data"
+    static var shared: UserDefaults? { UserDefaults(suiteName: sharedGroup) }
+
+    private static func keychainQuery(group: String?) -> [String: Any] {
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: account]
+        if let group = group { q[kSecAttrAccessGroup as String] = group }
+        return q
+    }
+
+    private static func readKey(group: String?) -> Curve25519.KeyAgreement.PrivateKey? {
+        var q = keychainQuery(group: group)
+        q[kSecReturnData as String] = true
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: data)
+    }
+
+    private static func storeKey(_ key: Curve25519.KeyAgreement.PrivateKey) -> OSStatus {
+        let q = keychainQuery(group: sharedGroup)
+        SecItemDelete(q as CFDictionary)
+        var add = q
+        add[kSecValueData as String] = key.rawRepresentation
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(add as CFDictionary, nil)
+    }
+
     /// This phone's private key; made on first use. Nil only if the Keychain fails.
     static func myPrivateKey() -> Curve25519.KeyAgreement.PrivateKey? {
         lock.lock(); defer { lock.unlock() }
         if let k = cachedKey { return k }
-        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                    kSecAttrService as String: service,
-                                    kSecAttrAccount as String: account,
-                                    kSecReturnData as String: true]
-        var out: CFTypeRef?
-        if SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
-           let key = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: data) {
+        if let key = readKey(group: sharedGroup) {
             cachedKey = key
             return key
         }
+        // Key from before #18c-2 (app-only keychain group): move it to the shared group,
+        // keeping the same key so nothing needs to be re-published.
+        if let legacy = readKey(group: nil) {
+            // (The old copy stays: a delete without an access group would match both.)
+            if storeKey(legacy) == errSecSuccess { NSLog("✅ [E2E] Key copied to the shared keychain group") }
+            cachedKey = legacy
+            return legacy
+        }
         let key = Curve25519.KeyAgreement.PrivateKey()
-        query.removeValue(forKey: kSecReturnData as String)
-        SecItemDelete(query as CFDictionary)
-        query[kSecValueData as String] = key.rawRepresentation
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(query as CFDictionary, nil)
+        let status = storeKey(key)
         guard status == errSecSuccess else {
             NSLog("🚫 [E2E] Could not store key: \(status)")
             return nil
@@ -56,6 +84,7 @@ enum E2EKeys {
     static func publishIfNeeded() {
         let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
         guard !uid.isEmpty, !ApiAuth.token.isEmpty, let pub = myPublicKey() else { return }
+        shared?.set(uid, forKey: "e2e_my_uid")
         let keyId = E2ECrypto.keyId(pub)
         let d = UserDefaults.standard
         if d.string(forKey: "e2e_published_key_id") == keyId, d.string(forKey: "e2e_published_uid") == uid,
@@ -141,6 +170,7 @@ enum E2EKeys {
             }
             peerKeys[u] = keys[u]
             peerFetchedAt[u] = now
+            if let k = keys[u] { shared?.set(k.base64EncodedString(), forKey: "e2e_peer_" + u) }
         }
         return true
     }
