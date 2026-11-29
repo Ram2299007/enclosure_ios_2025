@@ -164,6 +164,8 @@ final class InboxClient {
     }
 
     private var resendScheduled = false
+    private var askedRetry = Set<String>()   // #18b-2 (queue)
+    private var resent = Set<String>()
 
     private func scheduleResend() {
         guard !resendScheduled else { return }
@@ -226,6 +228,11 @@ final class InboxClient {
                 continue   // not acked
             case .undecryptable:
                 NSLog("🚫 [E2E] Dropped \(kind) \(id) from \(from): cannot decrypt")
+                // #18b-2: probably sealed for our old key (new phone / reinstall): ask the
+                // sender to seal it again for the key we have now.
+                if kind == "msg", askedRetry.insert(id).inserted {
+                    sendEvent(to: from, kind: "retry", body: ["modelId": id])
+                }
                 ack.append(id)
                 continue
             }
@@ -244,6 +251,14 @@ final class InboxClient {
                 if store.setReactions(chatUid: from, modelId: mid, emojiModel: emojis,
                                       emojiCount: body["emojiCount"] as? String ?? "") {
                     chats.insert(from); changed.insert(mid)
+                }
+            case "retry":
+                // #18b-2: the receiver couldn't decrypt our message; seal it again once.
+                let mid = body["modelId"] as? String ?? ""
+                if let own = store.ownMessage(chatUid: from, modelId: mid, myUid: myUid), resent.insert(mid).inserted {
+                    E2EKeys.forget(from)
+                    NSLog("🔁 [E2E] Re-sending \(mid) to \(from) for their new key")
+                    if isOpen { sendFrame(modelId: mid, to: from, body: own) }
                 }
             case "delete":
                 let mid = body["modelId"] as? String ?? ""

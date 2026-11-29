@@ -142,6 +142,17 @@ final class LocalMessageStore {
         }
     }
 
+    /// #18b-2: a message we sent in this chat (to send it again), or nil.
+    func ownMessage(chatUid: String, modelId: String, myUid: String) -> [String: Any]? {
+        return queue.sync {
+            var body: [String: Any]?
+            query("SELECT body FROM messages WHERE chat_uid=? AND model_id=? AND from_uid=?", [chatUid, modelId, myUid]) { stmt in
+                if let c = sqlite3_column_text(stmt, 0) { body = Self.dict(String(cString: c)) }
+            }
+            return body
+        }
+    }
+
     /// Our messages the server hasn't confirmed yet: (modelId, chatUid, body).
     func pending(myUid: String) -> [(String, String, [String: Any])] {
         return queue.sync {
