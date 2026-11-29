@@ -123,7 +123,7 @@ final class CallSignalingService {
                 guard let self = self, !self.stopped, self.task == nil else { return }
                 guard let token = token else { self.scheduleReconnect(); return }
                 var request = URLRequest(url: Self.url)
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                request.setValue(token, forHTTPHeaderField: ApiAuth.header)
                 let task = self.session.webSocketTask(with: request)
                 self.task = task
                 task.resume()
@@ -199,16 +199,9 @@ final class CallSignalingService {
     }
 
     private static func idToken(_ completion: @escaping (String?) -> Void) {
-        func fetch(_ user: User) {
-            user.getIDToken { token, _ in completion(token) }
-        }
-        if let user = Auth.auth().currentUser {
-            fetch(user)
-        } else {
-            Auth.auth().signInAnonymously { result, _ in
-                if let user = result?.user { fetch(user) } else { completion(nil) }
-            }
-        }
+        // #17e: the login session token authenticates the socket (no Firebase login needed)
+        let token = ApiAuth.token
+        completion(token.isEmpty ? nil : token)
     }
 
     private func joinMessage() -> String {

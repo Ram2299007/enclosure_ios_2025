@@ -65,11 +65,10 @@ final class MediaStorageReference {
             DispatchQueue.main.async { completion?(error == nil ? metadata : nil, error) }
         }
 
-        guard let user = Auth.auth().currentUser else { return finish(MediaStorageError.notSignedIn) }
-        user.getIDToken { token, error in
-            guard let token = token, error == nil else {
-                return finish(error ?? MediaStorageError.notSignedIn)
-            }
+        // #17e: authenticated with the login session token (no Firebase login needed)
+        let token = ApiAuth.token
+        guard !token.isEmpty else { return finish(MediaStorageError.notSignedIn) }
+        do {
             var components = URLComponents(url: Self.apiURL, resolvingAgainstBaseURL: false)!
             components.queryItems = [
                 URLQueryItem(name: "contentType", value: contentType),
@@ -77,7 +76,7 @@ final class MediaStorageReference {
                 URLQueryItem(name: "ext", value: ext),
             ]
             var request = URLRequest(url: components.url!, timeoutInterval: 20)
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue(token, forHTTPHeaderField: ApiAuth.header)
             URLSession.shared.dataTask(with: request) { body, response, error in
                 guard error == nil,
                       let http = response as? HTTPURLResponse,
@@ -155,12 +154,13 @@ enum MediaLinkRefresher {
               var components = URLComponents(url: refreshURL, resolvingAgainstBaseURL: false) else {
             return done(.link(link ?? ""))
         }
-        guard let user = Auth.auth().currentUser else { return done(.link(link)) }
+        let token = ApiAuth.token
+        guard !token.isEmpty else { return done(.link(link)) }
         components.queryItems = [URLQueryItem(name: "url", value: link)]
-        user.getIDToken { token, _ in
-            guard let token = token, let url = components.url else { return done(.link(link)) }
+        do {
+            guard let url = components.url else { return done(.link(link)) }
             var request = URLRequest(url: url, timeoutInterval: 20)
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue(token, forHTTPHeaderField: ApiAuth.header)
             URLSession.shared.dataTask(with: request) { data, response, _ in
                 let status = (response as? HTTPURLResponse)?.statusCode ?? -1
                 if status == 410 { return done(.expired) }

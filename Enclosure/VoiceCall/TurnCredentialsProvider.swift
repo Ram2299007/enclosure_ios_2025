@@ -54,19 +54,16 @@ enum TurnCredentialsProvider {
             lock.lock(); inFlight = false; lock.unlock()
         }
 
-        guard let user = Auth.auth().currentUser else {
-            NSLog("⚠️ [TurnCredentials] No Firebase user; calls will use STUN only until signed in")
+        // #17e: authenticated with the login session token (no Firebase login needed)
+        let token = ApiAuth.token
+        guard !token.isEmpty else {
+            NSLog("⚠️ [TurnCredentials] Not logged in; calls will use STUN only until login")
             finish()
             return
         }
-        user.getIDToken { token, error in
-            guard let token = token, error == nil else {
-                NSLog("⚠️ [TurnCredentials] Could not get Firebase ID token: \(error?.localizedDescription ?? "nil")")
-                finish()
-                return
-            }
+        do {
             var request = URLRequest(url: apiURL, timeoutInterval: 8)
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue(token, forHTTPHeaderField: ApiAuth.header)
             URLSession.shared.dataTask(with: request) { data, response, error in
                 defer { finish() }
                 guard error == nil,

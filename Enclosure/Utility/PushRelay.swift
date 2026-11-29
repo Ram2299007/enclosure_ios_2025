@@ -23,13 +23,15 @@ enum PushRelay {
               let data = try? JSONSerialization.data(withJSONObject: body) else {
             return finish(-1, "bad request")
         }
-        func send(_ user: User) {
-            user.getIDToken { token, _ in
-                guard let token = token else { return finish(-1, "no id token") }
+        // #17e: authenticated with the login session token (no Firebase login needed)
+        func send() {
+            do {
+                let token = ApiAuth.token
+                guard !token.isEmpty else { return finish(-1, "not logged in") }
                 var request = URLRequest(url: url, timeoutInterval: 20)
                 request.httpMethod = "POST"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                request.setValue(token, forHTTPHeaderField: ApiAuth.header)
                 request.httpBody = data
                 URLSession.shared.dataTask(with: request) { data, response, error in
                     let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -39,13 +41,6 @@ enum PushRelay {
                 }.resume()
             }
         }
-        if let user = Auth.auth().currentUser {
-            send(user)
-        } else {
-            Auth.auth().signInAnonymously { result, _ in
-                guard let user = result?.user else { return finish(-1, "not signed in") }
-                send(user)
-            }
-        }
+        send()
     }
 }
