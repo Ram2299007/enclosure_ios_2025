@@ -5,7 +5,6 @@ enum TurnCredentialsProvider {
 }
 #else
 import Foundation
-import FirebaseAuth
 import WebRTC
 
 /// Supplies TURN credentials for calls.

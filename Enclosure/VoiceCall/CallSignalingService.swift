@@ -1,6 +1,5 @@
 #if !targetEnvironment(simulator)
 import Foundation
-import FirebaseAuth
 import WebRTC
 
 // MARK: - Signaling Message Types

@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseAuth
 
 /// Sends pushes through the call server (turn.enclosuremessenger.com/api/push/*), which
 /// holds the Firebase and APNs keys. The app used to carry those keys and call FCM/APNs

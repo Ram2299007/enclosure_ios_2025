@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseAuth
 
 /// One room on our realtime WebSocket server (wss://turn.enclosuremessenger.com/ws/call,
 /// pm2 "call-signal"). Joins on connect, reconnects and rejoins on its own, and delivers the

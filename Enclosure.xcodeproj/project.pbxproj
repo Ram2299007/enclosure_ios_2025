@@ -16,7 +16,6 @@
 		C28154A12EE56B560033FB02 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = C28154A02EE56B560033FB02 /* FirebaseAnalytics */; };
 		C28154A32EE56B560033FB02 /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = C28154A22EE56B560033FB02 /* FirebaseAnalyticsCore */; };
 		C28154A52EE56B560033FB02 /* FirebaseAnalyticsIdentitySupport in Frameworks */ = {isa = PBXBuildFile; productRef = C28154A42EE56B560033FB02 /* FirebaseAnalyticsIdentitySupport */; };
-		C28154A92EE56B560033FB02 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = C28154A82EE56B560033FB02 /* FirebaseAuth */; };
 		C28154AB2EE56B560033FB02 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = C28154AA2EE56B560033FB02 /* FirebaseCrashlytics */; };
 		C2B6C8E02F33122B00F17B5E /* EnclosureNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C2B6C8D92F33122B00F17B5E /* EnclosureNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C2C0913E2F18C29400932D59 /* EnclosureShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C2C091342F18C29400932D59 /* EnclosureShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -183,7 +182,6 @@
 				C28154A32EE56B560033FB02 /* FirebaseAnalyticsCore in Frameworks */,
 				C281549F2EE56B560033FB02 /* FirebaseAI in Frameworks */,
 				C28154A52EE56B560033FB02 /* FirebaseAnalyticsIdentitySupport in Frameworks */,
-				C28154A92EE56B560033FB02 /* FirebaseAuth in Frameworks */,
 				C261E29B2D95334700E1CFE7 /* FirebaseCore in Frameworks */,
 				C28154A12EE56B560033FB02 /* FirebaseAnalytics in Frameworks */,
 				C28154AB2EE56B560033FB02 /* FirebaseCrashlytics in Frameworks */,
@@ -321,7 +319,6 @@
 				C28154A02EE56B560033FB02 /* FirebaseAnalytics */,
 				C28154A22EE56B560033FB02 /* FirebaseAnalyticsCore */,
 				C28154A42EE56B560033FB02 /* FirebaseAnalyticsIdentitySupport */,
-				C28154A82EE56B560033FB02 /* FirebaseAuth */,
 				C28154AA2EE56B560033FB02 /* FirebaseCrashlytics */,
 				C2CC67FE2F064961004ABBF9 /* Lottie */,
 				C2449C9F2F1FC930003B6DB7 /* PopGestureRecognizerSwiftUI */,
@@ -1292,11 +1289,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = C261E29F2D95334700E1CFE9 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAnalyticsIdentitySupport;
-		};
-		C28154A82EE56B560033FB02 /* FirebaseAuth */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = C261E29F2D95334700E1CFE9 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseAuth;
 		};
 		C28154AA2EE56B560033FB02 /* FirebaseCrashlytics */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseAuth
 import UniformTypeIdentifiers
 
 /// Chat media storage on Oracle Object Storage, with the same call shape as the
