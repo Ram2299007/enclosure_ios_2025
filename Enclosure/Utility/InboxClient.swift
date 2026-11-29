@@ -96,6 +96,7 @@ final class InboxClient {
                 for frame in self.store.pendingEvents() { t.send(.string(frame)) { _ in } }
                 self.startPing(t)
                 NSLog("✅ [Inbox] Connected")
+                E2EKeys.publishIfNeeded()   // #18: keep our public key on the server
             }
         }
         receive(t)
