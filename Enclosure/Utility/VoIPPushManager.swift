@@ -596,6 +596,7 @@ extension VoIPPushManager {
         }
 
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
 

@@ -2714,6 +2714,7 @@ struct ChattingScreen: View {
         }
         
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         
@@ -16156,6 +16157,7 @@ struct SenderRichLinkView: View {
         
         // Create a URL request
         var request = URLRequest(url: urlToFetch)
+        request.addEnclosureSession()
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
@@ -16693,6 +16695,7 @@ struct ReceiverRichLinkView: View {
         
         // Create a URL request
         var request = URLRequest(url: urlToFetch)
+        request.addEnclosureSession()
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
@@ -18560,6 +18563,7 @@ struct MessageLongPressDialog: View {
         }
         
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         

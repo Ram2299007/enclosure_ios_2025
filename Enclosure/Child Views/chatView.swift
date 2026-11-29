@@ -494,7 +494,9 @@ struct chatView: View {
         }
         print("🟠 [chatView] checkSessionStatus request: \(url.absoluteString)")
         
-        URLSession.shared.dataTask(with: url) { data, response, error in
+        var request = URLRequest(url: url)
+        request.addEnclosureSession()
+        URLSession.shared.dataTask(with: request) { data, response, error in
             if let error = error {
                 print("🟠 [chatView] checkSessionStatus error: \(error.localizedDescription)")
                 return

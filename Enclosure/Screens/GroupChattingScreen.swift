@@ -1140,6 +1140,7 @@ struct GroupChattingScreen: View {
         }
         
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         
@@ -3391,6 +3392,7 @@ struct GroupChattingScreen: View {
         }
         
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         var components = URLComponents()
@@ -3450,6 +3452,7 @@ struct GroupChattingScreen: View {
         }
         
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         
@@ -5653,6 +5656,7 @@ struct GroupMessageLongPressDialog: View {
         }
         
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         

@@ -46,7 +46,7 @@ class MessageUploadService {
         }
         
         // Build multipart form data (matching Android MultipartBody.Builder)
-        AF.upload(
+        EnclosureAF.upload(
             multipartFormData: { multipartFormData in
                 // Required fields (matching Android builder.addFormDataPart)
                 multipartFormData.append(Data(model.uid.utf8), withName: "uid")
@@ -224,7 +224,7 @@ class MessageUploadService {
         }
         
         // Build multipart form data (matching Android GroupMessageUploadService MultipartBody.Builder)
-        AF.upload(
+        EnclosureAF.upload(
             multipartFormData: { multipartFormData in
                 // Required fields (matching Android GroupMessageUploadService builder.addFormDataPart)
                 multipartFormData.append(Data(model.uid.utf8), withName: "uid")
@@ -725,6 +725,7 @@ class MessageUploadService {
             }
             
             var request = URLRequest(url: url)
+            request.addEnclosureSession()
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             
@@ -1329,6 +1330,7 @@ class MessageUploadService {
         }
         
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         

@@ -128,6 +128,7 @@ class VerifyMobileOTPViewModel: ObservableObject {
         print("🔑 [VERIFY_OTP]   - VoIP Token: \(currentVoIPToken.isEmpty ? "EMPTY - will be sent later" : "\(currentVoIPToken.prefix(20))...")")
 
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
 
