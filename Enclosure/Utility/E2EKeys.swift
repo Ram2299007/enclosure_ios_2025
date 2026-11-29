@@ -79,9 +79,11 @@ enum E2EKeys {
         }.resume()
     }
 
-    /// The public key of `uid`, or nil if they have none yet (old app) or the server can't
-    /// be reached. Blocking: call off the main thread.
-    static func publicKey(of uid: String) -> Data? {
+    struct LookupFailed: Error {}
+
+    /// The public key of `uid`, or nil if they have none yet (old app). Throws when the
+    /// server can't be reached. Blocking: call off the main thread.
+    static func publicKey(of uid: String) throws -> Data? {
         guard !uid.isEmpty else { return nil }
         lock.lock()
         if let at = peerFetchedAt[uid], Date().timeIntervalSince(at) < peerTTL {
@@ -89,7 +91,7 @@ enum E2EKeys {
             return peerKeys[uid]
         }
         lock.unlock()
-        fetch([uid])
+        guard fetch([uid]) else { throw LookupFailed() }
         lock.lock(); defer { lock.unlock() }
         return peerKeys[uid]
     }
@@ -100,9 +102,10 @@ enum E2EKeys {
     }
 
     /// Fetches public keys of `uids` into the cache. Blocking: call off the main thread.
-    static func fetch(_ uids: [String]) {
+    @discardableResult
+    static func fetch(_ uids: [String]) -> Bool {
         let wanted = uids.filter { !$0.isEmpty }
-        guard !wanted.isEmpty else { return }
+        guard !wanted.isEmpty else { return true }
         var request = URLRequest(url: URL(string: base + "get_e2e_keys")!, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -123,7 +126,7 @@ enum E2EKeys {
             found = keys
         }.resume()
         done.wait()
-        guard let keys = found else { return }
+        guard let keys = found else { return false }
         lock.lock(); defer { lock.unlock() }
         let now = Date()
         for u in wanted {
@@ -133,6 +136,7 @@ enum E2EKeys {
             peerKeys[u] = keys[u]
             peerFetchedAt[u] = now
         }
+        return true
     }
 
     private static func form(_ fields: [String: String]) -> Data {

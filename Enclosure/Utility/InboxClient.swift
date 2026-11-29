@@ -62,7 +62,7 @@ final class InboxClient {
             // Kept until the server answers "sent", so it survives the app being closed.
             self.store.addEvent(id: id, frame: frame)
             self.connectIfNeeded()
-            if self.isOpen, let task = self.task { task.send(.string(frame)) { _ in } }
+            if self.isOpen { self.sendRaw(frame) }
         }
     }
 
@@ -93,7 +93,7 @@ final class InboxClient {
                 for (modelId, to, body) in self.store.pending(myUid: self.myUid) {
                     self.sendFrame(modelId: modelId, to: to, body: body)
                 }
-                for frame in self.store.pendingEvents() { t.send(.string(frame)) { _ in } }
+                for frame in self.store.pendingEvents() { self.sendRaw(frame) }
                 self.startPing(t)
                 NSLog("✅ [Inbox] Connected")
                 E2EKeys.publishIfNeeded()   // #18: keep our public key on the server
@@ -150,7 +150,33 @@ final class InboxClient {
 
     private func sendFrame(modelId: String, to: String, body: [String: Any]) {
         guard let frame = LocalMessageStore.json(["t": "send", "id": modelId, "to": to, "kind": "msg", "body": body]) else { return }
-        task?.send(.string(frame)) { _ in }
+        sendRaw(frame)
+    }
+
+    /// #18b: every frame goes out end-to-end encrypted (E2EFrames). Queue only.
+    private func sendRaw(_ frame: String) {
+        guard let task = task else { return }
+        do {
+            task.send(.string(try E2EFrames.seal(myUid: myUid, frame: frame))) { _ in }
+        } catch {
+            scheduleResend()   // receiver's key unknown right now: it stays pending
+        }
+    }
+
+    private var resendScheduled = false
+
+    private func scheduleResend() {
+        guard !resendScheduled else { return }
+        resendScheduled = true
+        queue.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self = self else { return }
+            self.resendScheduled = false
+            guard self.isOpen, self.task != nil else { return }   // reconnect resends everything anyway
+            for (modelId, to, body) in self.store.pending(myUid: self.myUid) {
+                self.sendFrame(modelId: modelId, to: to, body: body)
+            }
+            for frame in self.store.pendingEvents() { self.sendRaw(frame) }
+        }
     }
 
     // MARK: - Incoming (queue)
@@ -192,7 +218,17 @@ final class InboxClient {
             guard let id = it["id"] as? String else { continue }
             let from = it["from"] as? String ?? ""
             let kind = it["kind"] as? String ?? ""
-            let body = it["body"] as? [String: Any] ?? [:]
+            var body = it["body"] as? [String: Any] ?? [:]
+            switch E2EFrames.open(myUid: myUid, from: from, id: id, body: body) {   // #18b
+            case .body(let b): body = b
+            case .notNow:
+                NSLog("⚠️ [E2E] Sender key unknown right now; \(id) comes again later")
+                continue   // not acked
+            case .undecryptable:
+                NSLog("🚫 [E2E] Dropped \(kind) \(id) from \(from): cannot decrypt")
+                ack.append(id)
+                continue
+            }
             switch kind {
             case "msg":
                 var ts = (body["timestamp"] as? NSNumber)?.int64Value ?? 0
