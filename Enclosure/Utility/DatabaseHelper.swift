@@ -216,6 +216,15 @@ final class DatabaseHelper {
         }
     }
     
+    /// Server-wide fresh start (ChatReset): drop every pending 1:1 and group message.
+    func deleteAllPendingEverywhere() {
+        queue.sync {
+            guard let db = self.db else { return }
+            sqlite3_exec(db, "DELETE FROM \(self.TABLE_NAME_PENDING);", nil, nil, nil)
+            sqlite3_exec(db, "DELETE FROM \(self.TABLE_NAME_GROUP_PENDING);", nil, nil, nil)
+        }
+    }
+
     /// Delete all pending messages for a receiver (matching Android clearAllPendingMessages)
     func deleteAllPendingMessages(receiverUid: String) -> Bool {
         var result = false

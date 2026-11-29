@@ -77,6 +77,14 @@ final class LocalMessageStore {
     }
 
     /// Removes a whole chat's history from the phone.
+    /// Server-wide fresh start (ChatReset): every chat, group history and queued event.
+    func clearAll() {
+        queue.sync {
+            run("DELETE FROM messages", [])
+            run("DELETE FROM events", [])
+        }
+    }
+
     func clearChat(chatUid: String) {
         queue.sync { run("DELETE FROM messages WHERE chat_uid=?", [chatUid]) }
     }

@@ -39,6 +39,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
         // #16: connect to the message inbox (no-op until the user has a session token)
         InboxClient.shared.start()
+        ChatReset.check()   // server-wide fresh start for chats
         
         // Check if app was launched from remote notification (when app is terminated and user taps notification)
         if let remoteNotification = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
@@ -472,6 +473,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     func applicationDidBecomeActive(_ application: UIApplication) {
         NSLog("📤📤📤 [AppDelegate] applicationDidBecomeActive CALLED")
         InboxClient.shared.start()   // #16: (re)connect to the message inbox when the app comes back
+        ChatReset.check()
         print("📤 [AppDelegate] applicationDidBecomeActive CALLED")
         // Check for shared content when app becomes active
         // File container is fast - minimal delay needed
