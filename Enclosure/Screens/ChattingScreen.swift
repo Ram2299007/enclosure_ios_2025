@@ -7337,6 +7337,11 @@ struct SenderVideoView: View {
             }
         }
         
+        // #18e: encrypted video plays from a decrypted copy (fetched by playVideo)
+        if !videoUrl.isEmpty, MediaCrypto.key(of: videoUrl) != nil {
+            return MediaCrypto.cachedPlainFile(for: videoUrl)
+        }
+
         // Fallback to online URL
         if !videoUrl.isEmpty, let url = URL(string: videoUrl) {
             print("📱 [VIDEO] Using online URL: \(videoUrl)")
@@ -7352,6 +7357,10 @@ struct SenderVideoView: View {
         print("▶️ [VIDEO] Play button tapped")
         
         guard let videoURL = getVideoURL() else {
+            if MediaCrypto.key(of: videoUrl) != nil {   // #18e: fetch and decrypt, then play
+                MediaCrypto.fetchPlainFile(videoUrl) { f in if f != nil { playVideo() } }
+                return
+            }
             print("🚫 [VIDEO] No video URL available")
             return
         }
@@ -7817,6 +7826,11 @@ struct ReceiverVideoView: View {
             }
         }
         
+        // #18e: encrypted video plays from a decrypted copy (fetched by playVideo)
+        if !videoUrl.isEmpty, MediaCrypto.key(of: videoUrl) != nil {
+            return MediaCrypto.cachedPlainFile(for: videoUrl)
+        }
+
         // Fallback to online URL
         if !videoUrl.isEmpty, let url = URL(string: videoUrl) {
             return url
@@ -7828,6 +7842,10 @@ struct ReceiverVideoView: View {
     // Play video
     private func playVideo() {
         guard let videoURL = getVideoURL() else {
+            if MediaCrypto.key(of: videoUrl) != nil {   // #18e: fetch and decrypt, then play
+                MediaCrypto.fetchPlainFile(videoUrl) { f in if f != nil { playVideo() } }
+                return
+            }
             print("🚫 [VIDEO] No video URL available")
             return
         }

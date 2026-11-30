@@ -86,7 +86,7 @@ final class MediaStorageReference {
         let ext = Self.fileExtension(of: path)
         // #18e: photos are end-to-end encrypted; the server only gets ciphertext and the
         // key travels in the (encrypted) message as the link fragment.
-        let mediaKey: Data? = Self.plainVideoExtensions.contains(ext) ? nil : MediaCrypto.newKey()
+        let mediaKey: Data? = MediaCrypto.newKey()
         var data = data
         if let key = mediaKey {
             guard let sealed = try? MediaCrypto.encrypt(data, key: key) else {
@@ -155,9 +155,7 @@ final class MediaStorageReference {
         }
     }
 
-    /// Everything is end-to-end encrypted except videos, which are still streamed from the
-    /// server (#18e-1 photos, #18e-2 audio, #18e-3 documents; videos come in #18e-4).
-    private static let plainVideoExtensions: Set<String> = ["mp4", "mov", "m4v", "mkv", "webm", "avi", "3gp", "3g2", "wmv", "flv"]
+    /// Every chat upload is end-to-end encrypted (#18e: photos, audio, documents, video).
 
     private static func fileExtension(of path: String) -> String {
         let ext = (path as NSString).pathExtension.lowercased()
