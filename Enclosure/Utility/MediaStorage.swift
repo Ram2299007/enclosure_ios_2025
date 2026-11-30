@@ -155,8 +155,9 @@ final class MediaStorageReference {
         }
     }
 
-    /// Uploads with these extensions are end-to-end encrypted (#18e-1: photos).
-    private static let e2eExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "gif", "heic"]
+    /// Uploads with these extensions are end-to-end encrypted (#18e-1 photos, #18e-2 voice/audio).
+    private static let e2eExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "gif", "heic",
+                                                     "m4a", "aac", "mp3", "ogg", "opus", "3gp", "amr", "wav"]
 
     private static func fileExtension(of path: String) -> String {
         let ext = (path as NSString).pathExtension.lowercased()

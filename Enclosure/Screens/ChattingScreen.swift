@@ -14107,7 +14107,16 @@ struct MusicPlayerBottomSheet: View {
         } else if finalAudioUrl.hasPrefix("/") {
             url = URL(fileURLWithPath: finalAudioUrl)
         } else if let httpUrl = URL(string: finalAudioUrl) {
-            url = httpUrl
+            // #18e: encrypted media is played from a decrypted copy
+            if MediaCrypto.key(of: finalAudioUrl) != nil {
+                guard let plain = MediaCrypto.cachedPlainFile(for: finalAudioUrl) else {
+                    MediaCrypto.fetchPlainFile(finalAudioUrl) { f in if f != nil { setupAudioPlayer() } }
+                    return
+                }
+                url = plain
+            } else {
+                url = httpUrl
+            }
         } else {
             print("🚫 [MusicPlayer] Invalid audio URL: \(finalAudioUrl)")
             return
@@ -15080,6 +15089,13 @@ struct SenderVoiceAudioView: View {
         let playerURL: URL
         if hasLocalFile && FileManager.default.fileExists(atPath: localFile.path) {
             playerURL = localFile
+        } else if MediaCrypto.key(of: audioUrl) != nil {
+            // #18e: encrypted media is played from a decrypted copy
+            guard let plain = MediaCrypto.cachedPlainFile(for: audioUrl) else {
+                MediaCrypto.fetchPlainFile(audioUrl) { f in if f != nil { setupAudioPlayer() } }
+                return
+            }
+            playerURL = plain
         } else if let url = URL(string: audioUrl) {
             playerURL = url
         } else {
@@ -15322,6 +15338,13 @@ struct ReceiverVoiceAudioView: View {
         let playerURL: URL
         if hasLocalFile && FileManager.default.fileExists(atPath: localFile.path) {
             playerURL = localFile
+        } else if MediaCrypto.key(of: audioUrl) != nil {
+            // #18e: encrypted media is played from a decrypted copy
+            guard let plain = MediaCrypto.cachedPlainFile(for: audioUrl) else {
+                MediaCrypto.fetchPlainFile(audioUrl) { f in if f != nil { setupAudioPlayer() } }
+                return
+            }
+            playerURL = plain
         } else if let url = URL(string: audioUrl) {
             playerURL = url
         } else {

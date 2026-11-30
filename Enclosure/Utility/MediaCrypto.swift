@@ -90,6 +90,37 @@ enum MediaCrypto {
         return out
     }
 
+    // MARK: - Playing encrypted media (#18e-2)
+
+    private static func plainCacheURL(for link: String) -> URL? {
+        guard key(of: link) != nil,
+              let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let name = SHA256.hash(data: Data(stripKey(link).utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        let ext = (URL(string: stripKey(link))?.pathExtension).flatMap { $0.isEmpty ? nil : $0 } ?? "bin"
+        return caches.appendingPathComponent("e2e_media/\(name).\(ext)")
+    }
+
+    /// The decrypted copy of an encrypted link if it was fetched before, else nil.
+    static func cachedPlainFile(for link: String) -> URL? {
+        guard let f = plainCacheURL(for: link), FileManager.default.fileExists(atPath: f.path) else { return nil }
+        return f
+    }
+
+    /// Downloads and decrypts an encrypted link into the cache. Completion on main queue.
+    static func fetchPlainFile(_ link: String, completion: @escaping (URL?) -> Void) {
+        guard let dest = plainCacheURL(for: link), let key = key(of: link),
+              let url = URL(string: stripKey(link)) else { return completion(nil) }
+        URLSession.shared.dataTask(with: url) { data, response, _ in
+            var out: URL?
+            if let data = data, (response as? HTTPURLResponse)?.statusCode == 200,
+               let plain = try? decrypt(data, key: key) {
+                try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if (try? plain.write(to: dest, options: .atomic)) != nil { out = dest }
+            }
+            DispatchQueue.main.async { completion(out) }
+        }.resume()
+    }
+
     /// Decrypts a downloaded file when its link carries a key (no-op otherwise).
     static func decryptFileInPlace(_ file: URL, link: String) throws {
         guard let key = key(of: link) else { return }
