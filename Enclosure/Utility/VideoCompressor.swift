@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// Shrinks a video to 720p H.264 (~2 Mbps) + AAC before upload, like WhatsApp and the
+/// Shrinks a video to 720p H.264 (~1.2 Mbps) + AAC before upload, like WhatsApp and the
 /// Android app (VideoCompressor.java). A one-minute 1080p/4K clip goes from 100-300 MB to
 /// roughly 15 MB.
 ///
@@ -10,10 +10,10 @@ import AVFoundation
 enum VideoCompressor {
 
     static let targetShortSide: CGFloat = 720
-    static let targetVideoBitrate = 2_000_000
-    static let audioBitrate = 128_000
+    static let targetVideoBitrate = 1_200_000
+    static let audioBitrate = 96_000
     /// Videos at or under 720p and this bitrate are sent as they are.
-    private static let skipMaxBitrate: Float = 2_800_000
+    private static let skipMaxBitrate: Float = 1_600_000
 
     /// Runs off the main thread; `completion` is called on a background queue.
     static func compress(_ asset: AVAsset, completion: @escaping (URL?) -> Void) {

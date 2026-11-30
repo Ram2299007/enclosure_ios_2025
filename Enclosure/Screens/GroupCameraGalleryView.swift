@@ -55,7 +55,7 @@ struct GroupCameraGalleryView: View {
             }
             
             let image = UIImage(data: data)?.scaledForUpload()
-            let jpegData = image?.jpegData(compressionQuality: 0.85) ?? data
+            let jpegData = image?.jpegData(compressionQuality: UIImage.uploadJPEGQuality) ?? data
             let width = image?.cgImage?.width ?? Int(asset.pixelWidth)
             let height = image?.cgImage?.height ?? Int(asset.pixelHeight)
             completion(.success((jpegData, width, height)))

@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 /// `putData` asks the call server for a 10-minute signed upload URL (Firebase ID token
 /// auth) and PUTs the bytes straight into a private bucket. `downloadURL` then returns a
 /// stable link https://turn.enclosuremessenger.com/m/<region>-<id>.<ext>, which redirects
-/// to a short-lived signed download URL. Objects are deleted after 30 days.
+/// to a short-lived signed download URL. Objects are deleted after 15 days.
 /// Completion handlers run on the main queue, as Firebase's do.
 enum MediaStorage {
     static func reference() -> MediaStorageReference { MediaStorageReference(path: "") }
@@ -121,9 +121,9 @@ final class MediaStorageReference {
     }
 }
 
-/// Media is deleted 30 days after upload, so a link forwarded on day 29 would break a day
+/// Media is deleted 15 days after upload, so a link forwarded on day 14 would break a day
 /// later for the new recipient. Before forwarding, ask the server for a link with a fresh
-/// 30 days (it copies media older than 15 days inside Object Storage; same as Android's
+/// 15 days (it copies media older than 7 days inside Object Storage; same as Android's
 /// MediaUploader.refreshLinkSync).
 enum MediaLinkRefresher {
     static let linkPrefix = "https://turn.enclosuremessenger.com/m/"
@@ -139,7 +139,7 @@ enum MediaLinkRefresher {
         guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return nil }
         if (http.statusCode == 404 || http.statusCode == 410) && url.absoluteString.hasPrefix(linkPrefix) {
             return NSError(domain: "DownloadError", code: http.statusCode, userInfo: [
-                NSLocalizedDescriptionKey: "This media is no longer available (older than 30 days)"])
+                NSLocalizedDescriptionKey: "This media is no longer available (older than 15 days)"])
         }
         return NSError(domain: "DownloadError", code: http.statusCode, userInfo: [
             NSLocalizedDescriptionKey: "Download failed (HTTP \(http.statusCode))"])

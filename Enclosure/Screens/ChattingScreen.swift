@@ -4137,10 +4137,10 @@ struct ChattingScreen: View {
             Constant.showToast(message: "No messages or contacts to forward")
             return
         }
-        // Give forwarded media fresh links first (media is deleted 30 days after upload).
+        // Give forwarded media fresh links first (media is deleted 15 days after upload).
         MediaLinkRefresher.refreshForForward(selectedMessagesForForward) { refreshed, expired in
             if expired > 0 {
-                Constant.showToast(message: "Can't forward \(expired) item(s): media is older than 30 days")
+                Constant.showToast(message: "Can't forward \(expired) item(s): media is older than 15 days")
             }
             selectedMessagesForForward = refreshed
             guard !refreshed.isEmpty else {
@@ -5480,7 +5480,7 @@ struct ChattingScreen: View {
             
             // Convert to JPEG to match Android flow and reduce size
             let image = UIImage(data: data)?.scaledForUpload()
-            let jpegData = image?.jpegData(compressionQuality: 0.85) ?? data
+            let jpegData = image?.jpegData(compressionQuality: UIImage.uploadJPEGQuality) ?? data
             let width = image?.cgImage?.width ?? Int(asset.pixelWidth)
             let height = image?.cgImage?.height ?? Int(asset.pixelHeight)
             completion(.success((jpegData, width, height)))

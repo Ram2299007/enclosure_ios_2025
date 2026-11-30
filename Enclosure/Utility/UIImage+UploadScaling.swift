@@ -3,6 +3,8 @@ import UIKit
 extension UIImage {
     /// Longest side, in pixels, of a full-size image before it is uploaded (WhatsApp-like).
     static let uploadMaxDimension: CGFloat = 1600
+    /// JPEG quality for uploaded photos (cost: storage and download scale with size).
+    static let uploadJPEGQuality: CGFloat = 0.7
     /// Longest side, in pixels, of the low-quality preview uploaded next to it.
     static let previewMaxDimension: CGFloat = 640
 
