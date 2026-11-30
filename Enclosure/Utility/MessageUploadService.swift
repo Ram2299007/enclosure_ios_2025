@@ -47,7 +47,8 @@ class MessageUploadService {
         
         // Build multipart form data (matching Android MultipartBody.Builder)
         EnclosureAF.upload(
-            multipartFormData: { multipartFormData in
+            multipartFormData: { form in
+                let multipartFormData = MetaOnlyForm(form: form)
                 // Required fields (matching Android builder.addFormDataPart)
                 multipartFormData.append(Data(model.uid.utf8), withName: "uid")
                 multipartFormData.append(Data(model.receiverId.utf8), withName: "friend_id")
@@ -225,7 +226,8 @@ class MessageUploadService {
         
         // Build multipart form data (matching Android GroupMessageUploadService MultipartBody.Builder)
         EnclosureAF.upload(
-            multipartFormData: { multipartFormData in
+            multipartFormData: { form in
+                let multipartFormData = MetaOnlyForm(form: form)
                 // Required fields (matching Android GroupMessageUploadService builder.addFormDataPart)
                 multipartFormData.append(Data(model.uid.utf8), withName: "uid")
                 multipartFormData.append(Data(model.receiverUid.utf8), withName: "group_id") // group_id instead of friend_id
@@ -1418,3 +1420,20 @@ class MessageUploadService {
     }
 }
 
+/// WhatsApp model: chats live only on the phones and travel end-to-end encrypted through the
+/// inbox. The PHP chat endpoints only need who/when/type (chat list, message limit), so the
+/// content never goes to them: text, shared contact details, files and media links (which
+/// carry the media key) are sent empty. Same rule as Android Utils/ApiAuth.
+private struct MetaOnlyForm {
+    let form: MultipartFormData
+    static let content: Set<String> = ["message", "name", "phone", "upload_docs", "document", "thumbnail",
+                                       "fileNameThumbnail", "caption", "replytextData", "replyOldData"]
+
+    func append(_ data: Data, withName name: String) {
+        form.append(Self.content.contains(name) ? Data() : data, withName: name)
+    }
+
+    func append(_ fileURL: URL, withName name: String, fileName: String, mimeType: String) {
+        append(Data(), withName: name)
+    }
+}
