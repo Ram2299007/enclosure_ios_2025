@@ -90,6 +90,13 @@ enum MediaCrypto {
         return out
     }
 
+    /// Decrypts a downloaded file when its link carries a key (no-op otherwise).
+    static func decryptFileInPlace(_ file: URL, link: String) throws {
+        guard let key = key(of: link) else { return }
+        let plain = try decrypt(Data(contentsOf: file), key: key)
+        try plain.write(to: file, options: .atomic)
+    }
+
     private static func nonce(_ prefix: Data, _ index: UInt32, _ last: Bool) throws -> AES.GCM.Nonce {
         let v = index | (last ? 0x8000_0000 : 0)
         var n = Data(prefix)

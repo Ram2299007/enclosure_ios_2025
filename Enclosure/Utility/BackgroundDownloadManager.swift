@@ -158,6 +158,7 @@ class BackgroundDownloadManager: NSObject {
                 
                 // Move file
                 try FileManager.default.moveItem(at: tempURL, to: destinationFile)
+                try MediaCrypto.decryptFileInPlace(destinationFile, link: imageUrl)   // #18e
                 MediaStorage.ackDownloaded(imageUrl)   // delete after delivery
                 
                 self.activeDownloads.removeValue(forKey: fileName)
@@ -459,6 +460,7 @@ class BackgroundDownloadManager: NSObject {
                 
                 // Move file
                 try FileManager.default.moveItem(at: downloadedTempURL, to: tempFile)
+                try MediaCrypto.decryptFileInPlace(tempFile, link: imageUrl)   // #18e
                 MediaStorage.ackDownloaded(imageUrl)   // delete after delivery
                 
                 // Read file and save to Photos library

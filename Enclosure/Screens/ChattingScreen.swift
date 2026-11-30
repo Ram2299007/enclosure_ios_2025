@@ -1909,17 +1909,10 @@ struct ChattingScreen: View {
                     HStack(spacing: 12) {
                         // Image thumbnail for img/video (matching Android imgcardview - 35dp)
                         if (replyDataType == Constant.img || replyDataType == Constant.video), let imageUrl = replyImageUrl, !imageUrl.isEmpty {
-                            AsyncImage(url: URL(string: imageUrl)) { phase in
-                                switch phase {
-                                case .success(let image):
-                                    image
-                                        .resizable()
-                                        .scaledToFill()
-                                case .failure(_), .empty:
-                                    Color.gray.opacity(0.3)
-                                @unknown default:
-                                    Color.gray.opacity(0.3)
-                                }
+                            CachedAsyncImage(url: URL(string: imageUrl)) { image in   // #18e: opens encrypted media
+                                image.resizable().scaledToFill()
+                            } placeholder: {
+                                Color.gray.opacity(0.3)
                             }
                             .frame(width: 35, height: 35) // 35dp x 35dp
                             .clipShape(RoundedRectangle(cornerRadius: 20)) // cardCornerRadius="20dp"
@@ -11360,17 +11353,10 @@ struct ReplyView: View {
                                             }()
                                             
                                             if let url = imageUrl, !url.isEmpty {
-                                                AsyncImage(url: URL(string: url)) { phase in
-                                                    switch phase {
-                                                    case .success(let image):
-                                                        image
-                                                            .resizable()
-                                                            .scaledToFill()
-                                                    case .failure(_), .empty:
-                                                        Color.gray.opacity(0.3)
-                                                    @unknown default:
-                                                        Color.gray.opacity(0.3)
-                                                    }
+                                                CachedAsyncImage(url: URL(string: url)) { image in   // #18e: opens encrypted media
+                                                    image.resizable().scaledToFill()
+                                                } placeholder: {
+                                                    Color.gray.opacity(0.3)
                                                 }
                                                 .frame(width: 35, height: 35)
                                                 .clipShape(RoundedRectangle(cornerRadius: 20))

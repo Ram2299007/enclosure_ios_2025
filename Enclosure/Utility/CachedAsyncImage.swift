@@ -118,9 +118,17 @@ final class ImageLoader: ObservableObject {
                 return
             }
             
-            guard let self = self, let data = data else {
+            guard let self = self, var data = data else {
                 print("🚫 [CachedAsyncImage] No data received from network")
                 return
+            }
+            // #18e: end-to-end encrypted media (key in the link fragment, never sent)
+            if let key = MediaCrypto.key(of: url.absoluteString) {
+                guard let plain = try? MediaCrypto.decrypt(data, key: key) else {
+                    print("🚫 [CachedAsyncImage] Could not decrypt media")
+                    return
+                }
+                data = plain
             }
             
             print("🌐 [CachedAsyncImage] Network data received, size: \(data.count) bytes")

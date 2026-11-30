@@ -84,9 +84,20 @@ final class MediaStorageReference {
     func putData(_ data: Data, metadata: MediaStorageMetadata? = nil,
                  completion: ((MediaStorageMetadata?, Error?) -> Void)? = nil) {
         let ext = Self.fileExtension(of: path)
-        let contentType = metadata?.contentType
+        // #18e: photos are end-to-end encrypted; the server only gets ciphertext and the
+        // key travels in the (encrypted) message as the link fragment.
+        let mediaKey: Data? = Self.e2eExtensions.contains(ext) ? MediaCrypto.newKey() : nil
+        var data = data
+        if let key = mediaKey {
+            guard let sealed = try? MediaCrypto.encrypt(data, key: key) else {
+                DispatchQueue.main.async { completion?(nil, MediaStorageError.server("Could not encrypt")) }
+                return
+            }
+            data = sealed
+        }
+        let contentType = mediaKey != nil ? "application/octet-stream" : (metadata?.contentType
             ?? UTType(filenameExtension: ext)?.preferredMIMEType
-            ?? "application/octet-stream"
+            ?? "application/octet-stream")
 
         func finish(_ error: Error?) {
             DispatchQueue.main.async { completion?(error == nil ? metadata : nil, error) }
@@ -128,7 +139,7 @@ final class MediaStorageReference {
                         let text = putBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                         return finish(MediaStorageError.server("upload HTTP \(code) \(text)"))
                     }
-                    self.uploadedURL = link
+                    self.uploadedURL = mediaKey.flatMap { URL(string: MediaCrypto.withKey(link.absoluteString, $0)) } ?? link
                     NSLog("✅ [MediaStorage] Uploaded \(data.count) bytes -> \(link.absoluteString)")
                     finish(nil)
                 }.resume()
@@ -143,6 +154,9 @@ final class MediaStorageReference {
             if let url = url { completion(url, nil) } else { completion(nil, MediaStorageError.notUploaded) }
         }
     }
+
+    /// Uploads with these extensions are end-to-end encrypted (#18e-1: photos).
+    private static let e2eExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "gif", "heic"]
 
     private static func fileExtension(of path: String) -> String {
         let ext = (path as NSString).pathExtension.lowercased()
