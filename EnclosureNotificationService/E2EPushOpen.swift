@@ -28,7 +28,7 @@ enum E2EPushOpen {
         guard let e2e = userInfo["e2e"] as? String, !e2e.isEmpty,
               let envelope = (try? JSONSerialization.jsonObject(with: Data(e2e.utf8))) as? [String: Any] else { return nil }
         let shared = UserDefaults(suiteName: group)
-        let from = userInfo["friendUidKey"] as? String ?? ""
+        let from = envelope["f"] as? String ?? userInfo["friendUidKey"] as? String ?? ""
         let modelId = userInfo["modelIdPower"] as? String ?? ""
         guard let me = shared?.string(forKey: "e2e_my_uid"), !me.isEmpty, !from.isEmpty, !modelId.isEmpty,
               let senderPub = shared?.string(forKey: "e2e_peer_" + from).flatMap({ Data(base64Encoded: $0) }),

@@ -1317,6 +1317,7 @@ class MessageUploadService {
         // send the same 1:1 message to each member through the inbox as well.
         sendGroupToMembersThroughInbox(model: model, userName: userName, groupMembers: groupMembers)
         
+        E2EPush.sealGroup(&requestJson)   // #18d: content only end-to-end encrypted, per member
         print("📲 [GROUP_NOTIFICATION] Request JSON for modelId: \(model.id)")
         print("📲 [GROUP_NOTIFICATION] Group members count: \(groupMembers.count)")
         print("📲 [GROUP_NOTIFICATION] Group members structure: \(groupMembers)")

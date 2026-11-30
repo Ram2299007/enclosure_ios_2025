@@ -43,12 +43,50 @@ enum E2EPush {
         else { theirs = try? E2EKeys.publicKey(of: to) }
         guard let theirs = theirs,
               let plain = LocalMessageStore.json(inner).map({ Data($0.utf8) }),
-              let env = try? E2ECrypto.seal(plain, aad: aad(from: me, to: to, modelId: modelId),
-                                            sender: mine, receiverPublic: theirs),
-              let sealed = LocalMessageStore.json(env), sealed.count <= 2500 else {   // pushes are limited to 4 KB
+              var env = try? E2ECrypto.seal(plain, aad: aad(from: me, to: to, modelId: modelId),
+                                            sender: mine, receiverPublic: theirs) else {
             NSLog("ℹ️ [E2E] Push to \(to) sent without content")
             return
         }
+        env["f"] = me   // sender uid (bound by the AAD; group pushes carry no sender field)
+        guard let sealed = LocalMessageStore.json(env), sealed.count <= 2500 else {   // pushes are limited to 4 KB
+            NSLog("ℹ️ [E2E] Push to \(to) sent without content (too long)")
+            return
+        }
         req["e2e"] = sealed
+    }
+
+    /// #18d: seals an end_notification_api_group request: the content fields are blanked and
+    /// each member gets its own "e2e" (PHP sends one push per member). Off the main thread
+    /// the members' keys are fetched; on the main thread only cached keys are used.
+    static func sealGroup(_ req: inout [String: Any]) {
+        let me = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        let modelId = req["modelId"] as? String ?? ""
+        var inner: [String: String] = [:]
+        for (field, _) in fields where req[field] != nil {
+            inner[field] = req[field] as? String ?? "\(req[field]!)"
+            req[field] = ""
+        }
+        req["body"] = generic
+        if req["message"] != nil { req["message"] = generic }
+        guard var members = req["group_members"] as? [[String: Any]], !me.isEmpty, !modelId.isEmpty,
+              let mine = E2EKeys.myPrivateKey(),
+              let plain = LocalMessageStore.json(inner).map({ Data($0.utf8) }) else { return }
+        let uids = members.compactMap { $0["friend_id"].map { "\($0)" } }.filter { !$0.isEmpty }
+        if !Thread.isMainThread { E2EKeys.fetch(uids) }
+        var count = 0
+        for i in members.indices {
+            let uid = members[i]["friend_id"].map { "\($0)" } ?? ""
+            guard !uid.isEmpty, let theirs = E2EKeys.cachedPublicKey(of: uid),
+                  var env = try? E2ECrypto.seal(plain, aad: aad(from: me, to: uid, modelId: modelId),
+                                                sender: mine, receiverPublic: theirs) else { continue }
+            env["f"] = me
+            if let sealed = LocalMessageStore.json(env), sealed.count <= 2500 {
+                members[i]["e2e"] = sealed
+                count += 1
+            }
+        }
+        req["group_members"] = members
+        NSLog("🔐 [E2E] Group push \(modelId): content sealed for \(count)/\(members.count)")
     }
 }
