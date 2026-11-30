@@ -449,6 +449,7 @@ struct MultiDocumentPreviewDialog: View {
         let ref = MediaStorage.reference().child(storagePath)
         let metadata = MediaStorageMetadata()
         metadata.contentType = mimeType
+        metadata.recipients = 1   // 1:1 chat: deleted once the receiver has it
         
         ref.putData(data, metadata: metadata) { _, error in
             if let error = error {

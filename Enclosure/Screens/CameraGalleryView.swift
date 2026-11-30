@@ -67,6 +67,7 @@ struct CameraGalleryView: View {
         let ref = MediaStorage.reference().child(storagePath)
         let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
+        metadata.recipients = 1   // 1:1 chat: deleted once the receiver has it
         
         var bgTask: UIBackgroundTaskIdentifier = .invalid
         DispatchQueue.main.async {

@@ -16,11 +16,39 @@ import UniformTypeIdentifiers
 /// Completion handlers run on the main queue, as Firebase's do.
 enum MediaStorage {
     static func reference() -> MediaStorageReference { MediaStorageReference(path: "") }
+
+    private static let ackURL = URL(string: "https://turn.enclosuremessenger.com/api/media/ack")!
+
+    /// Tells the server this phone has downloaded `link` (delete after delivery: the file
+    /// goes once every recipient has it). Fire and forget.
+    static func ackDownloaded(_ link: String) {
+        guard link.hasPrefix(MediaLinkRefresher.linkPrefix), !ApiAuth.token.isEmpty,
+              var c = URLComponents(url: ackURL, resolvingAgainstBaseURL: false) else { return }
+        c.queryItems = [URLQueryItem(name: "url", value: MediaCrypto.stripKey(link))]
+        guard let url = c.url else { return }
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue(ApiAuth.token, forHTTPHeaderField: ApiAuth.header)
+        URLSession.shared.dataTask(with: request) { _, _, _ in }.resume()
+    }
+
+    /// A chat media file already on this phone (sent or downloaded), or nil.
+    static func localFile(named name: String?) -> URL? {
+        guard let name = name, !name.isEmpty, !name.contains("/"),
+              let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        for dir in ["Images", "Videos", "Documents", "Audios"] {
+            let f = docs.appendingPathComponent("Enclosure/Media/\(dir)/\(name)")
+            if let size = (try? FileManager.default.attributesOfItem(atPath: f.path))?[.size] as? Int, size > 0 { return f }
+        }
+        return nil
+    }
 }
 
 /// Upload options; only the MIME type is used.
 final class MediaStorageMetadata {
     var contentType: String?
+    /// > 0: the server deletes the file once that many people have downloaded it.
+    var recipients = 0
 }
 
 enum MediaStorageError: LocalizedError {
@@ -73,6 +101,7 @@ final class MediaStorageReference {
                 URLQueryItem(name: "contentType", value: contentType),
                 URLQueryItem(name: "size", value: String(data.count)),
                 URLQueryItem(name: "ext", value: ext),
+                URLQueryItem(name: "recipients", value: String(max(metadata?.recipients ?? 0, 0))),
             ]
             var request = URLRequest(url: components.url!, timeoutInterval: 20)
             request.setValue(token, forHTTPHeaderField: ApiAuth.header)
@@ -147,8 +176,14 @@ enum MediaLinkRefresher {
 
     /// Non-media links and network problems give the link back unchanged.
     /// Completion runs on the main queue.
-    static func refresh(_ link: String?, completion: @escaping (Outcome) -> Void) {
-        let done: (Outcome) -> Void = { outcome in DispatchQueue.main.async { completion(outcome) } }
+    static func refresh(_ link: String?, recipients: Int = 0, completion: @escaping (Outcome) -> Void) {
+        let key = MediaCrypto.key(of: link)   // #18e: the key stays on the phone
+        let done: (Outcome) -> Void = { outcome in
+            var o = outcome
+            if case .link(let l) = outcome, let key = key, !l.isEmpty { o = .link(MediaCrypto.withKey(l, key)) }
+            DispatchQueue.main.async { completion(o) }
+        }
+        let link = link.map { MediaCrypto.stripKey($0) }
         guard let link = link, link.hasPrefix(linkPrefix),
               var components = URLComponents(url: refreshURL, resolvingAgainstBaseURL: false) else {
             return done(.link(link ?? ""))
@@ -156,6 +191,7 @@ enum MediaLinkRefresher {
         let token = ApiAuth.token
         guard !token.isEmpty else { return done(.link(link)) }
         components.queryItems = [URLQueryItem(name: "url", value: link)]
+            + (recipients > 0 ? [URLQueryItem(name: "recipients", value: String(recipients))] : [])
         do {
             guard let url = components.url else { return done(.link(link)) }
             var request = URLRequest(url: url, timeoutInterval: 20)
@@ -171,8 +207,28 @@ enum MediaLinkRefresher {
         }
     }
 
+    /// A link for forwarding `link`: fresh when needed; media already delivered (and so
+    /// deleted from the server) is uploaded again from this phone's copy, as WhatsApp does.
+    static func linkForForward(_ link: String?, fileName: String?, completion: @escaping (Outcome) -> Void) {
+        refresh(link, recipients: 1) { outcome in
+            guard case .expired = outcome, let local = MediaStorage.localFile(named: fileName),
+                  let data = try? Data(contentsOf: local) else { return completion(outcome) }
+            let meta = MediaStorageMetadata()
+            meta.recipients = 1
+            let ref = MediaStorage.reference().child(local.lastPathComponent)
+            ref.putData(data, metadata: meta) { _, error in
+                guard error == nil else { return completion(.expired) }
+                ref.downloadURL { url, _ in
+                    if let url = url { NSLog("✅ [MediaStorage] Forward: re-uploaded this phone's copy") }
+                    completion(url.map { .link($0.absoluteString) } ?? .expired)
+                }
+            }
+        }
+    }
+
     /// Refreshes document, thumbnail and multi-image links of each message. Messages whose
-    /// main media has expired are dropped; `expired` counts them. Completion on main queue.
+    /// main media is gone (and not on this phone) are dropped; `expired` counts them.
+    /// Completion on main queue.
     static func refreshForForward(_ messages: [ChatMessage],
                                   completion: @escaping (_ refreshed: [ChatMessage], _ expired: Int) -> Void) {
         var results = messages.map { Optional($0) }
@@ -180,7 +236,7 @@ enum MediaLinkRefresher {
         for index in messages.indices {
             let message = messages[index]
             group.enter()
-            refresh(message.document) { outcome in
+            linkForForward(message.document, fileName: message.fileName) { outcome in
                 switch outcome {
                 case .expired: results[index] = nil
                 case .link(let link): results[index]?.document = link
@@ -189,14 +245,14 @@ enum MediaLinkRefresher {
             }
             if let thumb = message.thumbnail, thumb.hasPrefix(linkPrefix) {
                 group.enter()
-                refresh(thumb) { outcome in
+                refresh(thumb, recipients: 1) { outcome in
                     if case .link(let link) = outcome { results[index]?.thumbnail = link }
                     group.leave()
                 }
             }
             for (i, item) in (message.selectionBunch ?? []).enumerated() where item.imgUrl.hasPrefix(linkPrefix) {
                 group.enter()
-                refresh(item.imgUrl) { outcome in
+                linkForForward(item.imgUrl, fileName: item.fileName) { outcome in
                     switch outcome {
                     case .expired: results[index] = nil
                     case .link(let link): results[index]?.selectionBunch?[i].imgUrl = link

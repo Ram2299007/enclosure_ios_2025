@@ -158,6 +158,7 @@ class BackgroundDownloadManager: NSObject {
                 
                 // Move file
                 try FileManager.default.moveItem(at: tempURL, to: destinationFile)
+                MediaStorage.ackDownloaded(imageUrl)   // delete after delivery
                 
                 self.activeDownloads.removeValue(forKey: fileName)
                 self.downloadProgress.removeValue(forKey: fileName)
@@ -458,6 +459,7 @@ class BackgroundDownloadManager: NSObject {
                 
                 // Move file
                 try FileManager.default.moveItem(at: downloadedTempURL, to: tempFile)
+                MediaStorage.ackDownloaded(imageUrl)   // delete after delivery
                 
                 // Read file and save to Photos library
                 if let fileData = try? Data(contentsOf: tempFile) {

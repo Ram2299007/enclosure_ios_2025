@@ -5493,6 +5493,7 @@ struct ChattingScreen: View {
         let ref = MediaStorage.reference().child(storagePath)
         let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
+        metadata.recipients = 1   // 1:1 chat: deleted once the receiver has it
         
         // Begin background task to avoid watchdog termination during uploads
         var bgTask: UIBackgroundTaskIdentifier = .invalid
@@ -5810,6 +5811,7 @@ struct ChattingScreen: View {
         let ref = MediaStorage.reference().child(storagePath)
         let metadata = MediaStorageMetadata()
         metadata.contentType = "audio/m4a"
+        metadata.recipients = 1   // 1:1 chat: deleted once the receiver has it
         
         ref.putData(audioData, metadata: metadata) { metadata, error in
             if let error = error {
