@@ -72,7 +72,7 @@ class MessageUploadService {
                     multipartFormData.append(Data("".utf8), withName: "upload_docs")
                 } else if !model.document.isEmpty {
                     // File exists in Firebase Storage, send the URL
-                    print("📤 File exists, sending Firebase URL for upload_docs: \(model.document)")
+                    print("📤 File exists, sending Firebase URL for upload_docs: \(MediaCrypto.stripKey(model.document))")
                     multipartFormData.append(Data(model.document.utf8), withName: "upload_docs")
                 } else if let filePath = filePath, !filePath.isEmpty, !selectionBunchPreUploaded {
                     // File does not exist, upload the local file
@@ -252,7 +252,7 @@ class MessageUploadService {
                     multipartFormData.append(Data("".utf8), withName: "upload_docs")
                 } else if !model.document.isEmpty {
                     // File exists in Firebase Storage, send the URL
-                    print("📤 File exists, sending Firebase URL for upload_docs: \(model.document)")
+                    print("📤 File exists, sending Firebase URL for upload_docs: \(MediaCrypto.stripKey(model.document))")
                     multipartFormData.append(Data(model.document.utf8), withName: "upload_docs")
                 } else if let filePath = filePath, !filePath.isEmpty, !selectionBunchPreUploaded {
                     // File does not exist, upload the local file

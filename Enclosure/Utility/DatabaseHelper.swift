@@ -373,7 +373,7 @@ final class DatabaseHelper {
                         print("🔑 [DatabaseHelper]   - uid: \(message.uid)")
                         print("🔑 [DatabaseHelper]   - dataType: \(message.dataType)")
                         print("🔑 [DatabaseHelper]   - message: \(message.message)")
-                        print("🔑 [DatabaseHelper]   - document: \(message.document)")
+                        print("🔑 [DatabaseHelper]   - document: \(MediaCrypto.stripKey(message.document))")
                         print("🔑 [DatabaseHelper]   - timestamp: \(message.timestamp)")
                         print("🔑 [DatabaseHelper]   - receiverLoader: \(message.receiverLoader)")
                         print("🔑 [DatabaseHelper]   - receiverUid: \(message.receiverId)")
