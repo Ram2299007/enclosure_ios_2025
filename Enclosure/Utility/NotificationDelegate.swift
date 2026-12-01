@@ -35,7 +35,7 @@ class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         NSLog("🚨🚨🚨 [NotificationDelegate] ============================================")
         print("🚨🚨🚨 [NotificationDelegate] willPresent notification in FOREGROUND")
         
-        let userInfo = notification.request.content.userInfo
+        let userInfo = E2EPush.openCall(notification.request.content.userInfo)   // #19c
         let bodyKey = userInfo["bodyKey"] as? String
         
         // CRITICAL: For user-visible notifications, also check the alert body text
@@ -266,7 +266,7 @@ class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         NSLog("📱 [NotificationDelegate] Action identifier: \(response.actionIdentifier)")
         
         let notification = response.notification
-        let userInfo = notification.request.content.userInfo
+        let userInfo = E2EPush.openCall(notification.request.content.userInfo)   // #19c
         let bodyKey = userInfo["bodyKey"] as? String
         let alertBody = notification.request.content.body
         let category = notification.request.content.categoryIdentifier

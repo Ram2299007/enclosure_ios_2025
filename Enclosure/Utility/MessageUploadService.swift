@@ -796,7 +796,6 @@ class MessageUploadService {
         print("   - Receiver Token: \(trimmedToken)")
         print("   - Device Type: \(receiverDeviceType)")
         print("   - Receiver ID: \(receiverId)")
-        print("   - Room ID: \(roomId)")
         if receiverDeviceType != "1" && !trimmedVoipToken.isEmpty {
             print("   - VoIP Token: \(trimmedVoipToken.prefix(20))... ✅")
         }
@@ -940,8 +939,13 @@ class MessageUploadService {
         print("📤 [VOICE_CALL_NOTIFICATION] ========================================")
         
         // Sent through our server, which holds the FCM key (PushRelay).
-        PushRelay.sendFcm(fcmPayload) { status, body in
-            print(status == 200 ? "✅ [VOICE_CALL_NOTIFICATION] Call notification sent" : "❌ [VOICE_CALL_NOTIFICATION] Relay \(status): \(body)")
+        // #19c: the caller and the call room id travel end-to-end encrypted.
+        DispatchQueue.global(qos: .userInitiated).async {
+            var sealed = fcmPayload
+            guard E2EPush.sealCallFcm(&sealed, to: receiverId) else { return }
+            PushRelay.sendFcm(sealed) { status, body in
+                print(status == 200 ? "✅ [VOICE_CALL_NOTIFICATION] Call notification sent" : "❌ [VOICE_CALL_NOTIFICATION] Relay \(status): \(body)")
+            }
         }
     }
     
@@ -981,11 +985,14 @@ class MessageUploadService {
             "senderPhone": senderPhone
         ]
         
-        print("📞 [VOIP] Payload: \(voipPayload)")
-
         // Our server holds the APNs key and tries production, then sandbox.
-        PushRelay.sendVoip(token: voipToken, payload: voipPayload) { status, body in
-            print(status == 200 ? "✅ [VOIP] VoIP push sent via relay" : "❌ [VOIP] Relay \(status): \(body)")
+        // #19c: the caller and the call room id travel end-to-end encrypted.
+        DispatchQueue.global(qos: .userInitiated).async {
+            var sealed = voipPayload
+            guard E2EPush.sealCall(&sealed, to: receiverId) else { return }
+            PushRelay.sendVoip(token: voipToken, payload: sealed) { status, body in
+                print(status == 200 ? "✅ [VOIP] VoIP push sent via relay" : "❌ [VOIP] Relay \(status): \(body)")
+            }
         }
     }
 
@@ -1016,7 +1023,6 @@ class MessageUploadService {
         print("   - Receiver Token: \(trimmedToken)")
         print("   - Device Type: \(receiverDeviceType)")
         print("   - Receiver ID: \(receiverId)")
-        print("   - Room ID: \(roomId)")
         if receiverDeviceType != "1" && !trimmedVoipToken.isEmpty {
             print("   - VoIP Token: \(trimmedVoipToken.prefix(20))... ✅")
         }
@@ -1161,8 +1167,13 @@ class MessageUploadService {
         print("📤 [VIDEO_CALL_NOTIFICATION] ========================================")
         
         // Sent through our server, which holds the FCM key (PushRelay).
-        PushRelay.sendFcm(fcmPayload) { status, body in
-            print(status == 200 ? "✅ [VIDEO_CALL_NOTIFICATION] Call notification sent" : "❌ [VIDEO_CALL_NOTIFICATION] Relay \(status): \(body)")
+        // #19c: the caller and the call room id travel end-to-end encrypted.
+        DispatchQueue.global(qos: .userInitiated).async {
+            var sealed = fcmPayload
+            guard E2EPush.sealCallFcm(&sealed, to: receiverId) else { return }
+            PushRelay.sendFcm(sealed) { status, body in
+                print(status == 200 ? "✅ [VIDEO_CALL_NOTIFICATION] Call notification sent" : "❌ [VIDEO_CALL_NOTIFICATION] Relay \(status): \(body)")
+            }
         }
     }
     

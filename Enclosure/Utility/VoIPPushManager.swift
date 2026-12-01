@@ -186,7 +186,8 @@ extension VoIPPushManager: PKPushRegistryDelegate {
         
         print("📞📞📞 [VoIP] INCOMING VOIP PUSH!")
         
-        let userInfo = payload.dictionaryPayload
+        // #19c: the caller and the call room id come end-to-end encrypted ("e2c").
+        let userInfo = E2EPush.openCall(payload.dictionaryPayload)
         
         CallLogger.log("Full Payload: \(userInfo)", category: .voip)
         NSLog("📞 [VoIP] Full Payload: \(userInfo)")

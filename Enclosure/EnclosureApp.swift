@@ -287,6 +287,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     
     // MARK: - Handle Call Notification with CallKit
     private func handleCallNotification(userInfo: [AnyHashable: Any], isVideoCall: Bool, completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        let userInfo = E2EPush.openCall(userInfo)   // #19c
         let callType = isVideoCall ? "VIDEO" : "VOICE"
         NSLog("📞📞📞 [CallKit] ========== PROCESSING \(callType) CALL NOTIFICATION ==========")
         print("📞📞📞 [CallKit] ========== PROCESSING \(callType) CALL NOTIFICATION ==========")
