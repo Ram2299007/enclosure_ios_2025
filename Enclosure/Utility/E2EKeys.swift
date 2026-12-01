@@ -165,9 +165,7 @@ enum E2EKeys {
         lock.lock(); defer { lock.unlock() }
         let now = Date()
         for u in wanted {
-            if let old = peerKeys[u], let new = keys[u], old != new {
-                NSLog("ℹ️ [E2E] Key of \(u) changed to \(E2ECrypto.keyId(new))")
-            }
+            if let new = keys[u] { KeyChangeNotice.seen(u, keyId: E2ECrypto.keyId(new)) }
             peerKeys[u] = keys[u]
             peerFetchedAt[u] = now
             if let k = keys[u] { shared?.set(k.base64EncodedString(), forKey: "e2e_peer_" + u) }

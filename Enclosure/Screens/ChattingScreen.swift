@@ -198,6 +198,8 @@ struct ChattingScreen: View {
     @State private var showClearChatDialog: Bool = false
     @State private var showBlockUserDialog: Bool = false
     @State private var navigateToUserInfo: Bool = false
+    @State private var keyChanged: Bool = false // #18f-2 security code changed notice
+    @State private var showSafetyNumber: Bool = false
     @State private var showTotalMsgLimit: Bool = false
     
     // Unique dates tracking (matching Android uniqueDates Set)
@@ -227,6 +229,8 @@ struct ChattingScreen: View {
                 .onAppear {
                     // Mark chat screen active for this receiver (matching Android chattingScreen.isChatScreenActive / isChatScreenActiveUid) to suppress FCM chat notifications
                     FirebaseManager.shared.chatScreenActiveUid = contact.uid
+                    keyChanged = KeyChangeNotice.changed(contact.uid)
+                    KeyChangeNotice.refresh(contact.uid) { keyChanged = $0 }
                     // Store selected user's device_type so notification sends original value
                     ChatCacheManager.shared.upsertContact(contact)
                     print("[NOTIF_RECEIVER_DEVICE] on_appear receiver_uid=\(contact.uid) full_name=\(contact.fullName) device_type=\(contact.deviceType)")
@@ -276,6 +280,24 @@ struct ChattingScreen: View {
                     messageListView
                         .contentShape(Rectangle()) // Ensure entire area is tappable
                         .allowsHitTesting(true) // Ensure ScrollView can receive touches
+
+                    if keyChanged {
+                        Button {
+                            KeyChangeNotice.clear(contact.uid)
+                            keyChanged = false
+                            showSafetyNumber = true
+                        } label: {
+                            Text("🔒 Your security code with \(contact.fullName) changed. Tap to verify.")
+                                .font(.custom("Inter18pt-Regular", size: 13))
+                                .foregroundColor(Color(hex: "#3A3000"))
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .padding(10)
+                                .background(Color(hex: "#FFF3C4"))
+                        }
+                        .buttonStyle(.plain)
+                        .zIndex(10)
+                    }
                     
                     // Block card view (matching Android cardview below datelyt)
                     // Show when user is NOT blocked AND contact is NOT saved (upper container with Add and Block)
@@ -371,6 +393,9 @@ struct ChattingScreen: View {
                     }
                 )
             }
+        }
+        .sheet(isPresented: $showSafetyNumber) {
+            SafetyNumberView(peerUid: contact.uid, peerName: contact.fullName)
         }
         .sheet(isPresented: $showEmojiReactionsSheet) {
             emojiReactionsBottomSheet
