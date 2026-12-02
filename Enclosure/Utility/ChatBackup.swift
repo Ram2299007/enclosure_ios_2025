@@ -52,12 +52,87 @@ enum ChatBackup {
 
     // MARK: - Create
 
-    /// Writes a backup file to a new temporary URL (the caller lets the user save it). Blocking.
-    static func create(password: String, includeMedia: Bool) throws -> (URL, Result) {
+    // MARK: - v2 header: a random backup key, opened by the password or a 64-digit recovery code
+    //
+    // {"v":2,"slots":[{"kind":"password"|"code","kdf":"pbkdf2-sha256","iter","salt","n","c"}]}
+    // slot key = PBKDF2-HMAC-SHA256(secret, salt, iter); c = AES-256-GCM(slot key, n, backup key) incl. tag,
+    // AAD "enclosure-backup-v2|<kind>". Same as Android ChatBackup.java.
+
+    static let codeIterations = 100_000
+    static let codeDigits = 64
+
+    static func newRecoveryCode() -> String {
+        var bytes = [UInt8](repeating: 0, count: codeDigits)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        // Rejection sampling keeps every digit uniform.
+        var out = ""
+        var i = 0
+        while out.count < codeDigits {
+            if i == bytes.count { _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes); i = 0 }
+            let b = bytes[i]; i += 1
+            if b < 250 { out.append(Character(String(b % 10))) }
+        }
+        return out
+    }
+
+    static func digitsOf(_ s: String) -> String { s.filter { $0.isASCII && $0.isNumber } }
+
+    private static func random(_ n: Int) -> Data {
+        var d = Data(count: n)
+        _ = d.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, n, $0.baseAddress!) }
+        return d
+    }
+
+    static func slot(kind: String, secret: String, backupKey: Data) throws -> [String: Any] {
+        let code = kind == "code"
+        let s = code ? digitsOf(secret) : secret
+        let iter = code ? codeIterations : iterations
+        let salt = random(16)
+        let k = SymmetricKey(data: deriveKey(password: s, salt: salt, iterations: iter))
+        let box = try AES.GCM.seal(backupKey, using: k, nonce: try AES.GCM.Nonce(data: random(12)),
+                                   authenticating: Data("enclosure-backup-v2|\(kind)".utf8))
+        return ["kind": kind, "kdf": "pbkdf2-sha256", "iter": iter, "salt": salt.base64EncodedString(),
+                "n": Data(box.nonce).base64EncodedString(), "c": (box.ciphertext + box.tag).base64EncodedString()]
+    }
+
+    /// The stream key from a header (v1 or v2) and a password or recovery code.
+    static func resolveKey(_ header: [String: Any], secret: String) throws -> SymmetricKey {
+        switch header["v"] as? Int {
+        case 1:
+            guard header["kdf"] as? String == "pbkdf2-sha256",
+                  let iter = header["iter"] as? Int, (100_000...10_000_000).contains(iter),
+                  let salt = (header["salt"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw Failure.notABackup }
+            return SymmetricKey(data: deriveKey(password: secret, salt: salt, iterations: iter))
+        case 2:
+            guard let slots = header["slots"] as? [[String: Any]] else { throw Failure.notABackup }
+            for sl in slots {
+                guard let kind = sl["kind"] as? String, let iter = sl["iter"] as? Int, (10_000...10_000_000).contains(iter),
+                      let salt = (sl["salt"] as? String).flatMap({ Data(base64Encoded: $0) }),
+                      let n = (sl["n"] as? String).flatMap({ Data(base64Encoded: $0) }),
+                      let c = (sl["c"] as? String).flatMap({ Data(base64Encoded: $0) }), c.count > 16 else { continue }
+                let s = kind == "code" ? digitsOf(secret) : secret
+                if kind == "code" && s.count != codeDigits { continue }
+                let k = SymmetricKey(data: deriveKey(password: s, salt: salt, iterations: iter))
+                if let box = try? AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: n), ciphertext: c.dropLast(16), tag: c.suffix(16)),
+                   let key = try? AES.GCM.open(box, using: k, authenticating: Data("enclosure-backup-v2|\(kind)".utf8)) {
+                    return SymmetricKey(data: key)
+                }
+            }
+            throw Failure.wrongPassword
+        default:
+            throw Failure.notABackup
+        }
+    }
+
+    /// Writes a backup file (v2) to a new temporary URL; returns it with the new 64-digit recovery
+    /// code to show the user once. The caller lets the user save the file. Blocking.
+    static func create(password: String, includeMedia: Bool) throws -> (URL, Result, String) {
         guard password.count >= minPassword else { throw Failure.io("Password too short") }
-        var salt = Data(count: 16)
-        _ = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
-        let key = deriveKey(password: password, salt: salt, iterations: iterations)
+        let backupKey = random(32)
+        let code = newRecoveryCode()
+        let headerObj: [String: Any] = ["v": 2, "slots": [try slot(kind: "password", secret: password, backupKey: backupKey),
+                                                         try slot(kind: "code", secret: code, backupKey: backupKey)]]
+        let key = backupKey
         let stamp = DateFormatter()
         stamp.dateFormat = "yyyy-MM-dd"
         let url = FileManager.default.temporaryDirectory
@@ -67,8 +142,7 @@ enum ChatBackup {
               let fh = try? FileHandle(forWritingTo: url) else { throw Failure.io("Can't create the file") }
         defer { try? fh.close() }
 
-        let header = LocalMessageStore.json(["v": 1, "kdf": "pbkdf2-sha256", "iter": iterations,
-                                             "salt": salt.base64EncodedString()])!
+        let header = LocalMessageStore.json(headerObj)!
         let h = Data(header.utf8)
         var head = magic
         head.append(contentsOf: [UInt8(h.count >> 8), UInt8(h.count & 0xff)])
@@ -104,7 +178,7 @@ enum ChatBackup {
         try zip.add(name: "manifest.json", data: Data(manifest.utf8))
         try zip.finish()
         try enc.close()
-        return (url, result)
+        return (url, result, code)
     }
 
     // MARK: - Restore
@@ -122,11 +196,10 @@ enum ChatBackup {
         let lenBytes = fh.readData(ofLength: 2)
         guard lenBytes.count == 2 else { throw Failure.notABackup }
         let hlen = Int(lenBytes[lenBytes.startIndex]) << 8 | Int(lenBytes[lenBytes.startIndex + 1])
-        guard let header = (try? JSONSerialization.jsonObject(with: fh.readData(ofLength: hlen))) as? [String: Any],
-              header["v"] as? Int == 1, header["kdf"] as? String == "pbkdf2-sha256",
-              let iter = header["iter"] as? Int, (100_000...10_000_000).contains(iter),
-              let salt = (header["salt"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw Failure.notABackup }
-        let key = SymmetricKey(data: deriveKey(password: password, salt: salt, iterations: iter))
+        guard let header = (try? JSONSerialization.jsonObject(with: fh.readData(ofLength: hlen))) as? [String: Any] else {
+            throw Failure.notABackup
+        }
+        let key = try resolveKey(header, secret: password)   // v1 or v2 (password or recovery code)
 
         // Decrypt to a temporary zip (Android writes data descriptors: the central directory has the sizes).
         let zipURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".zip")

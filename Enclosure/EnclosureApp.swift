@@ -34,7 +34,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
                 let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 do {
-                    let (url, r) = try ChatBackup.create(password: pw, includeMedia: true)
+                    let (url, r, code) = try ChatBackup.create(password: pw, includeMedia: true)
+                    try? code.write(to: docs.appendingPathComponent("backup_test_code.txt"), atomically: true, encoding: .utf8)
                     let dest = docs.appendingPathComponent("backup_test.encbak")
                     try? FileManager.default.removeItem(at: dest)
                     try FileManager.default.moveItem(at: url, to: dest)
