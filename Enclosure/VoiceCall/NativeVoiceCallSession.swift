@@ -52,6 +52,7 @@ final class NativeVoiceCallSession: ObservableObject {
 
     private var hasStarted = false
     private var isCallEnded = false
+    fileprivate var movedToGroup = false   // #19
     private var removeCallNotificationSent = false
     private(set) var callKitUUID: UUID?  // Track our CallKit call (outgoing or incoming)
     private var callKitEndObserver: NSObjectProtocol?
@@ -443,7 +444,7 @@ final class NativeVoiceCallSession: ObservableObject {
         }
     }
 
-    private func performCleanup(removeRoom: Bool) {
+    fileprivate func performCleanup(removeRoom: Bool) {
         // Send removeCallNotification for missed calls (sender, not connected).
         // Must be here (not just in stop()) because user may have pressed back
         // and the call screen's onDisappear won't fire stop().
@@ -602,6 +603,32 @@ extension NativeVoiceCallSession: NativeWebRTCManagerDelegate {
 }
 
 // MARK: - CallSignalingDelegate
+// MARK: - #19 Group call: a third person in the room moves everyone to the SFU (WhatsApp style)
+
+extension NativeVoiceCallSession {
+    func signalingService(_ service: CallSignalingService, peerList others: [GroupCallPresence.Peer]) -> Bool {
+        if movedToGroup { return true }
+        guard others.count >= 2, !isCallEnded else { return false }
+        moveToGroupCall(others)
+        return true
+    }
+
+    private func moveToGroupCall(_ others: [GroupCallPresence.Peer]) {
+        movedToGroup = true
+        isCallEnded = true            // no endCall / missed-call paths from here on
+        NSLog("👥 [NativeVoiceCallSession] \(others.count + 1) people in room: moving to the group call")
+        CallSignals.stop(declineToken)
+        signalingService?.detach()    // keep our place in the room; the group screen takes it over
+        signalingService = nil
+        if let uuid = callKitUUID ?? CallKitManager.shared.getCallUUID(for: roomId) {
+            CallKitManager.shared.endCall(uuid: uuid, reason: .remoteEnded)
+        }
+        performCleanup(removeRoom: false)
+        shouldDismiss = true
+        GroupCallPresenter.start(callRoomId: roomId, myPeerId: myPeerId, video: false, others: others)
+    }
+}
+
 extension NativeVoiceCallSession: CallSignalingDelegate {
 
     func signalingService(_ service: CallSignalingService, peerJoined peerId: String, name: String, photo: String) {

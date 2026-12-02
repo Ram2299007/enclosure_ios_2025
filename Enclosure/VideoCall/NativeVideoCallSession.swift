@@ -49,6 +49,7 @@ final class NativeVideoCallSession: ObservableObject {
 
     private var hasStarted = false
     private var isCallEnded = false
+    fileprivate var movedToGroup = false   // #19
     private var removeCallNotificationSent = false
     private var disconnectWorkItem: DispatchWorkItem?
     private var ringtonePlayer: AVAudioPlayer?
@@ -271,7 +272,7 @@ final class NativeVideoCallSession: ObservableObject {
 
     // MARK: - Cleanup
 
-    private func performCleanup(removeRoom: Bool) {
+    fileprivate func performCleanup(removeRoom: Bool) {
         // Send removeVideoCallNotification for missed calls (sender, not connected).
         // Same pattern as voice calls — only when call ended without connecting.
         if isCallEnded && payload.isSender && !isCallConnected {
@@ -456,6 +457,32 @@ extension NativeVideoCallSession: NativeWebRTCManagerDelegate {
 }
 
 // MARK: - CallSignalingDelegate
+
+// MARK: - #19 Group call: a third person in the room moves everyone to the SFU (WhatsApp style)
+
+extension NativeVideoCallSession {
+    func signalingService(_ service: CallSignalingService, peerList others: [GroupCallPresence.Peer]) -> Bool {
+        if movedToGroup { return true }
+        guard others.count >= 2, !isCallEnded else { return false }
+        moveToGroupCall(others)
+        return true
+    }
+
+    private func moveToGroupCall(_ others: [GroupCallPresence.Peer]) {
+        movedToGroup = true
+        isCallEnded = true            // no endCall / missed-call paths from here on
+        NSLog("👥 [NativeVideoCallSession] \(others.count + 1) people in room: moving to the group call")
+        CallSignals.stop(declineToken)
+        signalingService?.detach()    // keep our place in the room; the group screen takes it over
+        signalingService = nil
+        if let uuid = CallKitManager.shared.getCallUUID(for: roomId) {
+            CallKitManager.shared.endCall(uuid: uuid, reason: .remoteEnded)
+        }
+        performCleanup(removeRoom: false)
+        shouldDismiss = true
+        GroupCallPresenter.start(callRoomId: roomId, myPeerId: myPeerId, video: true, others: others)
+    }
+}
 
 extension NativeVideoCallSession: CallSignalingDelegate {
 

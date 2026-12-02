@@ -26,6 +26,17 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         NSLog("🚨 [ENCLOSURE_APP] APP LAUNCHED - LOGGING TEST")
         NSLog("🚨🚨🚨 [ENCLOSURE_APP] ========================================")
         NSLog("📤 [AppDelegate] didFinishLaunchingWithOptions CALLED")
+        #if DEBUG
+        // #19 test hook (Debug builds only): `-groupCallTest <call room id> [-groupCallVideo 1]`
+        // opens the group call screen for that call (the Simulator can't do 1:1 calls).
+        if let call = UserDefaults.standard.string(forKey: "groupCallTest"), !call.isEmpty {
+            let video = UserDefaults.standard.bool(forKey: "groupCallVideo")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                GroupCallPresenter.start(callRoomId: call, myPeerId: "ios-test-" + UUID().uuidString.prefix(8),
+                                         video: video, others: [])
+            }
+        }
+        #endif
         print("🚨🚨🚨 [ENCLOSURE_APP] ========================================")
         print("🚨 [ENCLOSURE_APP] APP LAUNCHED - LOGGING TEST")
         print("🚨🚨🚨 [ENCLOSURE_APP] ========================================")

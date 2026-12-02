@@ -28,6 +28,13 @@ protocol CallSignalingDelegate: AnyObject {
     func signalingServiceReceivedEndCall(_ service: CallSignalingService, fromPeer peerId: String)
     /// Remote peer changed camera state
     func signalingService(_ service: CallSignalingService, remoteCameraStateChanged cameraOff: Bool, fromPeer peerId: String)
+    /// #19: every peer-list update, before the 1:1 handling. Return true to consume it (the 1:1
+    /// sessions do when a third person is in the room and they move to the group call).
+    func signalingService(_ service: CallSignalingService, peerList others: [GroupCallPresence.Peer]) -> Bool
+}
+
+extension CallSignalingDelegate {
+    func signalingService(_ service: CallSignalingService, peerList others: [GroupCallPresence.Peer]) -> Bool { false }
 }
 
 // MARK: - CallSignalingService
@@ -110,6 +117,26 @@ final class CallSignalingService {
             self.isOpen = false
             self.outbox.removeAll()
             NSLog("🔴 [Signaling] Stopped for room: \(self.roomId) (removeRoom=\(removeRoom))")
+        }
+    }
+
+    /// #19 handoff: drop the socket without leaving the room. The server keeps our place for
+    /// its grace period; the group screen joins again with the same peerId and takes it over.
+    func detach() {
+        onMain {
+            guard !self.stopped else { return }
+            self.stopped = true
+            self.reconnectWork?.cancel()
+            self.pingTimer?.invalidate()
+            self.pingTimer = nil
+            self.candidateBatchTimers.values.forEach { $0.cancel() }
+            self.candidateBatchTimers.removeAll()
+            self.pendingCandidates.removeAll()
+            self.task?.cancel(with: .goingAway, reason: nil)
+            self.task = nil
+            self.isOpen = false
+            self.outbox.removeAll()
+            NSLog("➡️ [Signaling] Detached from room: \(self.roomId)")
         }
     }
 
@@ -231,6 +258,13 @@ final class CallSignalingService {
     }
 
     private func onPeers(_ peers: [[String: Any]]) {
+        let others = peers.compactMap { p -> GroupCallPresence.Peer? in
+            let id = p["peerId"] as? String ?? ""
+            guard !id.isEmpty, id != myPeerId else { return nil }
+            return GroupCallPresence.Peer(peerId: id, uid: p["uid"] as? String ?? "",
+                                          name: p["name"] as? String ?? "", photo: p["photo"] as? String ?? "")
+        }
+        if delegate?.signalingService(self, peerList: others) == true { return }
         for p in peers {
             let peerId = p["peerId"] as? String ?? ""
             guard !peerId.isEmpty, peerId != myPeerId else { continue }
