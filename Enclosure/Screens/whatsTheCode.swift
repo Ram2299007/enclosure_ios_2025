@@ -645,7 +645,8 @@ struct whatsTheCode: View {
         
         // Handle paste: if multiple digits pasted into a field, distribute from that field
         if digits.count > 1 {
-            var currentIndex = index
+            // A whole code fills from the first box (pasted into any box); a few digits go on from here.
+            var currentIndex = digits.count >= otp.count ? 0 : index
             for digit in digits {
                 guard currentIndex < otp.count else { break }
                 otp[currentIndex] = String(digit)
