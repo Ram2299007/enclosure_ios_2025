@@ -26,6 +26,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         NSLog("🚨 [ENCLOSURE_APP] APP LAUNCHED - LOGGING TEST")
         NSLog("🚨🚨🚨 [ENCLOSURE_APP] ========================================")
         NSLog("📤 [AppDelegate] didFinishLaunchingWithOptions CALLED")
+        SessionGuard.check()   // #12: no login carried over from a backup of another device
         #if DEBUG
         // #19 test hook (Debug builds only): `-groupCallTest <call room id> [-groupCallVideo 1]`
         // opens the group call screen for that call (the Simulator can't do 1:1 calls).
