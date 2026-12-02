@@ -28,6 +28,30 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         NSLog("📤 [AppDelegate] didFinishLaunchingWithOptions CALLED")
         SessionGuard.check()   // #12: no login carried over from a backup of another device
         #if DEBUG
+        // #12 test hook (Debug only): `-backupTest <password> [-backupInspect <file in Documents>]`
+        // makes a backup into Documents/backup_test.encbak and inspects a backup file; logs counts.
+        if let pw = UserDefaults.standard.string(forKey: "backupTest"), !pw.isEmpty {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
+                let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                do {
+                    let (url, r) = try ChatBackup.create(password: pw, includeMedia: true)
+                    let dest = docs.appendingPathComponent("backup_test.encbak")
+                    try? FileManager.default.removeItem(at: dest)
+                    try FileManager.default.moveItem(at: url, to: dest)
+                    NSLog("🧪 [BackupTest] created \(r.messages) messages, \(r.media) media")
+                    let own = try ChatBackup.inspect(dest, password: pw)
+                    NSLog("🧪 [BackupTest] own file inspects as \(own.messages) messages, \(own.media) media")
+                    do { _ = try ChatBackup.inspect(dest, password: pw + "x"); NSLog("🧪 [BackupTest] WRONG PASSWORD ACCEPTED") }
+                    catch { NSLog("🧪 [BackupTest] wrong password refused: \(error.localizedDescription)") }
+                    if let other = UserDefaults.standard.string(forKey: "backupInspect"), !other.isEmpty {
+                        let o = try ChatBackup.inspect(docs.appendingPathComponent(other), password: pw)
+                        NSLog("🧪 [BackupTest] \(other) inspects as \(o.messages) messages, \(o.media) media")
+                    }
+                } catch {
+                    NSLog("🧪 [BackupTest] FAILED: \(error)")
+                }
+            }
+        }
         // #19 test hook (Debug builds only): `-groupCallTest <call room id> [-groupCallVideo 1]`
         // opens the group call screen for that call (the Simulator can't do 1:1 calls).
         if let call = UserDefaults.standard.string(forKey: "groupCallTest"), !call.isEmpty {

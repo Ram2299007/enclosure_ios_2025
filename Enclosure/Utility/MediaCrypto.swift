@@ -128,7 +128,7 @@ enum MediaCrypto {
         try plain.write(to: file, options: .atomic)
     }
 
-    private static func nonce(_ prefix: Data, _ index: UInt32, _ last: Bool) throws -> AES.GCM.Nonce {
+    static func nonce(_ prefix: Data, _ index: UInt32, _ last: Bool) throws -> AES.GCM.Nonce {   // also #12 backups
         let v = index | (last ? 0x8000_0000 : 0)
         var n = Data(prefix)
         n.append(contentsOf: [UInt8(v >> 24 & 0xff), UInt8(v >> 16 & 0xff), UInt8(v >> 8 & 0xff), UInt8(v & 0xff)])

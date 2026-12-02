@@ -197,6 +197,41 @@ final class LocalMessageStore {
         }
     }
 
+    // MARK: - #12 backup
+
+    /// Every message row as stored (body is the JSON string), oldest first.
+    func backupRows() -> [[String: Any]] {
+        return queue.sync {
+            var out: [[String: Any]] = []
+            query("SELECT chat_uid, model_id, from_uid, ts, status, body FROM messages ORDER BY ts", []) { st in
+                func text(_ i: Int32) -> String { sqlite3_column_text(st, i).map { String(cString: $0) } ?? "" }
+                out.append(["chat_uid": text(0), "model_id": text(1), "from_uid": text(2),
+                            "ts": sqlite3_column_int64(st, 3), "status": Int(sqlite3_column_int(st, 4)), "body": text(5)])
+            }
+            return out
+        }
+    }
+
+    /// Adds rows that are not here yet (same chat + message id are kept). Returns how many were new.
+    func restoreRows(_ rows: [[String: Any]]) -> Int {
+        return queue.sync {
+            guard let db = db else { return 0 }
+            var added = 0
+            exec("BEGIN")
+            for r in rows {
+                guard let chat = r["chat_uid"] as? String, let id = r["model_id"] as? String,
+                      let from = r["from_uid"] as? String, let body = r["body"] as? String else { continue }
+                let ts = (r["ts"] as? NSNumber)?.int64Value ?? 0
+                let status = (r["status"] as? NSNumber)?.intValue ?? Self.statusReceived
+                run("INSERT OR IGNORE INTO messages (chat_uid, model_id, from_uid, ts, status, body) VALUES (?,?,?,?,?,?)",
+                    [chat, id, from, ts, status, body])
+                added += Int(sqlite3_changes(db))
+            }
+            exec("COMMIT")
+            return added
+        }
+    }
+
     // MARK: - SQLite helpers (call on `queue`)
 
     private func exec(_ sql: String) {
