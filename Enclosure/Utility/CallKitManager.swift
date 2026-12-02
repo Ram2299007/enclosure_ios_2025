@@ -272,6 +272,19 @@ class CallKitManager: NSObject {
     
     // MARK: - Report Call Connected
     /// Tell CallKit the call is now connected (updates Dynamic Island UI).
+    /// #21: a VoIP push we won't ring for (not sealed / not openable). iOS still requires a CallKit
+    /// report for every VoIP push, so report one and end it straight away as failed.
+    func reportRejectedCall(completion: @escaping () -> Void) {
+        let uuid = UUID()
+        let update = CXCallUpdate()
+        update.remoteHandle = CXHandle(type: .generic, value: "Enclosure")
+        update.localizedCallerName = "Enclosure"
+        provider.reportNewIncomingCall(with: uuid, update: update) { _ in
+            self.provider.reportCall(with: uuid, endedAt: Date(), reason: .failed)
+            completion()
+        }
+    }
+
     func reportCallConnected(uuid: UUID) {
         provider.reportOutgoingCall(with: uuid, connectedAt: Date())
         NSLog("✅ [CallKit] Reported call connected: \(uuid)")

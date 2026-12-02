@@ -323,7 +323,13 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     
     // MARK: - Handle Call Notification with CallKit
     private func handleCallNotification(userInfo: [AnyHashable: Any], isVideoCall: Bool, completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-        let userInfo = E2EPush.openCall(userInfo)   // #19c
+        let opened = E2EPush.openCall(userInfo)   // #19c
+        guard E2EPush.callPushAcceptable(original: userInfo, opened: opened) else {   // #21
+            NSLog("🚫 [CallKit] call push not sealed / not openable: ignored")
+            completionHandler(.noData)
+            return
+        }
+        let userInfo = opened
         let callType = isVideoCall ? "VIDEO" : "VOICE"
         NSLog("📞📞📞 [CallKit] ========== PROCESSING \(callType) CALL NOTIFICATION ==========")
         print("📞📞📞 [CallKit] ========== PROCESSING \(callType) CALL NOTIFICATION ==========")

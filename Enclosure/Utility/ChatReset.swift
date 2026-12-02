@@ -18,8 +18,10 @@ enum ChatReset {
         URLSession.shared.dataTask(with: request) { data, _, _ in
             defer { running = false }
             guard let data = data,
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let resetAt = (obj["chat_reset_at"] as? NSNumber)?.int64Value else { return }
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            // #21: server switch: only end-to-end sealed call pushes ring (see E2EPush.requireSealedCalls)
+            UserDefaults.standard.set((obj["require_sealed_calls"] as? Bool) ?? false, forKey: E2EPush.requireSealedCallsKey)
+            guard let resetAt = (obj["chat_reset_at"] as? NSNumber)?.int64Value else { return }
             let applied = Int64(UserDefaults.standard.integer(forKey: appliedKey))
             guard resetAt > applied else { return }
             wipe()

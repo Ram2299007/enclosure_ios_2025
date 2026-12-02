@@ -188,6 +188,12 @@ extension VoIPPushManager: PKPushRegistryDelegate {
         
         // #19c: the caller and the call room id come end-to-end encrypted ("e2c").
         let userInfo = E2EPush.openCall(payload.dictionaryPayload)
+        // #21: a forged or unopenable call push must not ring with made-up names.
+        guard E2EPush.callPushAcceptable(original: payload.dictionaryPayload, opened: userInfo) else {
+            NSLog("🚫 [VoIP] call push not sealed / not openable: rejected")
+            CallKitManager.shared.reportRejectedCall { completion() }
+            return
+        }
         
         CallLogger.log("Full Payload: \(userInfo)", category: .voip)
         NSLog("📞 [VoIP] Full Payload: \(userInfo)")

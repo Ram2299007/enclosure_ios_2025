@@ -146,6 +146,7 @@ extension E2EPush {
         var out = info
         out.removeValue(forKey: "e2c")
         out.removeValue(forKey: "roomId")
+        out.removeValue(forKey: "e2cOpened")   // #21: only we may set it, after a real open
         let me = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
         guard let envData = e2c.data(using: .utf8),
               let env = (try? JSONSerialization.jsonObject(with: envData)) as? [String: Any],
@@ -159,9 +160,25 @@ extension E2EPush {
             return out
         }
         for f in callFields { if let v = inner[f] { out[f] = v } }
-        if ((out["uid"] as? String) ?? "").isEmpty { out["uid"] = from }
-        if ((out["incoming"] as? String) ?? "").isEmpty { out["incoming"] = from }
+        // #21: the caller is who sealed it (proven by the AAD), not what the plain fields say.
+        out["uid"] = from
+        out["incoming"] = from
+        out["e2cOpened"] = "1"
         NSLog("🔐 [E2E] Call push opened (from \(from))")
         return out
     }
 }
+
+// MARK: - #21 only sealed call pushes ring (server switch in chat_reset.json)
+extension E2EPush {
+    static let requireSealedCallsKey = "require_sealed_calls"
+    static var requireSealedCalls: Bool { UserDefaults.standard.bool(forKey: requireSealedCallsKey) }
+
+    /// After openCall: false for a sealed push that could not be opened, or (switch on) an unsealed one.
+    static func callPushAcceptable(original: [AnyHashable: Any], opened: [AnyHashable: Any]) -> Bool {
+        let sealed = !((original["e2c"] as? String) ?? "").isEmpty
+        if sealed { return opened["e2cOpened"] as? String == "1" }
+        return !requireSealedCalls
+    }
+}
+

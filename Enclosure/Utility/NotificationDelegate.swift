@@ -53,8 +53,10 @@ class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         // CRITICAL: Voice/Video call notifications must be forwarded to AppDelegate for CallKit
         // Check THREE ways: bodyKey (data payload), alert body (user-visible), OR category identifier
         let category = notification.request.content.categoryIdentifier
-        let isVoiceCall = bodyKey == "Incoming voice call" || alertBody == "Incoming voice call" || category == "VOICE_CALL"
-        let isVideoCall = bodyKey == "Incoming video call" || alertBody == "Incoming video call" || category == "VIDEO_CALL"
+        // #21: a call push that is not sealed (switch on) or can't be opened does not start a call.
+        let callOK = E2EPush.callPushAcceptable(original: notification.request.content.userInfo, opened: userInfo)
+        let isVoiceCall = callOK && (bodyKey == "Incoming voice call" || alertBody == "Incoming voice call" || category == "VOICE_CALL")
+        let isVideoCall = callOK && (bodyKey == "Incoming video call" || alertBody == "Incoming video call" || category == "VIDEO_CALL")
         
         if isVoiceCall || isVideoCall {
             let callType = isVoiceCall ? "VOICE" : "VIDEO"
@@ -272,8 +274,10 @@ class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         let category = notification.request.content.categoryIdentifier
         
         // CRITICAL: Check if this is a call notification (from background state)
-        let isVoiceCall = bodyKey == "Incoming voice call" || alertBody == "Incoming voice call" || category == "VOICE_CALL"
-        let isVideoCall = bodyKey == "Incoming video call" || alertBody == "Incoming video call" || category == "VIDEO_CALL"
+        // #21: a call push that is not sealed (switch on) or can't be opened does not start a call.
+        let callOK = E2EPush.callPushAcceptable(original: notification.request.content.userInfo, opened: userInfo)
+        let isVoiceCall = callOK && (bodyKey == "Incoming voice call" || alertBody == "Incoming voice call" || category == "VOICE_CALL")
+        let isVideoCall = callOK && (bodyKey == "Incoming video call" || alertBody == "Incoming video call" || category == "VIDEO_CALL")
         
         if response.actionIdentifier == "REPLY_ACTION",
            let textResponse = response as? UNTextInputNotificationResponse {
