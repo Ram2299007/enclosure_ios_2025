@@ -555,7 +555,8 @@ class MessageUploadService {
                                userFTokenKey != "apns_missing" && 
                                !userFTokenKey.lowercased().contains("missing")
         
-        if !isValidFCMToken {
+        // #20: the server finds the receiver's token by uid, so a missing token is fine.
+        if !isValidFCMToken && model.receiverId.isEmpty {
             print("⚠️ [SEND_NOTIFICATION_API] Skipping notification - invalid FCM token: '\(userFTokenKey)'")
             print("⚠️ [SEND_NOTIFICATION_API] Receiver (uid: \(model.receiverId)) has not registered a valid FCM token")
             return
@@ -644,7 +645,8 @@ class MessageUploadService {
             var requestJson: [String: Any] = [:]
             
             // Validate FCM token before sending
-            if userFTokenKey.isEmpty || userFTokenKey == "apns_missing" || userFTokenKey.lowercased().contains("missing") {
+            if (userFTokenKey.isEmpty || userFTokenKey == "apns_missing" || userFTokenKey.lowercased().contains("missing"))
+                && model.receiverId.isEmpty {   // #20: by uid otherwise
                 print("🚫 [SEND_NOTIFICATION_API] Invalid FCM token detected: '\(userFTokenKey)' - skipping notification")
                 print("🚫 [SEND_NOTIFICATION_API] Receiver (uid: \(model.receiverId)) needs to register a valid FCM token")
                 return
@@ -779,7 +781,8 @@ class MessageUploadService {
         voipToken: String? = nil  // 🆕 VoIP token for iOS CallKit
     ) {
         let trimmedToken = receiverToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedToken.isEmpty, trimmedToken != "apns_missing" else {
+        // #20: with the receiver's uid the server finds their tokens itself.
+        guard (!trimmedToken.isEmpty && trimmedToken != "apns_missing") || !receiverId.isEmpty else {
             print("⚠️ [VOICE_CALL_NOTIFICATION] Skipping - invalid receiver token")
             return
         }
@@ -943,6 +946,7 @@ class MessageUploadService {
         DispatchQueue.global(qos: .userInitiated).async {
             var sealed = fcmPayload
             guard E2EPush.sealCallFcm(&sealed, to: receiverId) else { return }
+            sealed["to_uid"] = receiverId   // #20: the server puts in the receiver's token
             PushRelay.sendFcm(sealed) { status, body in
                 print(status == 200 ? "✅ [VOICE_CALL_NOTIFICATION] Call notification sent" : "❌ [VOICE_CALL_NOTIFICATION] Relay \(status): \(body)")
             }
@@ -990,7 +994,7 @@ class MessageUploadService {
         DispatchQueue.global(qos: .userInitiated).async {
             var sealed = voipPayload
             guard E2EPush.sealCall(&sealed, to: receiverId) else { return }
-            PushRelay.sendVoip(token: voipToken, payload: sealed) { status, body in
+            PushRelay.sendVoip(token: voipToken, payload: sealed, toUid: receiverId) { status, body in
                 print(status == 200 ? "✅ [VOIP] VoIP push sent via relay" : "❌ [VOIP] Relay \(status): \(body)")
             }
         }
@@ -1006,7 +1010,8 @@ class MessageUploadService {
         voipToken: String? = nil  // 🆕 VoIP token for iOS CallKit
     ) {
         let trimmedToken = receiverToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedToken.isEmpty, trimmedToken != "apns_missing" else {
+        // #20: with the receiver's uid the server finds their tokens itself.
+        guard (!trimmedToken.isEmpty && trimmedToken != "apns_missing") || !receiverId.isEmpty else {
             print("⚠️ [VIDEO_CALL_NOTIFICATION] Skipping - invalid receiver token")
             return
         }
@@ -1171,6 +1176,7 @@ class MessageUploadService {
         DispatchQueue.global(qos: .userInitiated).async {
             var sealed = fcmPayload
             guard E2EPush.sealCallFcm(&sealed, to: receiverId) else { return }
+            sealed["to_uid"] = receiverId   // #20: the server puts in the receiver's token
             PushRelay.sendFcm(sealed) { status, body in
                 print(status == 200 ? "✅ [VIDEO_CALL_NOTIFICATION] Call notification sent" : "❌ [VIDEO_CALL_NOTIFICATION] Relay \(status): \(body)")
             }

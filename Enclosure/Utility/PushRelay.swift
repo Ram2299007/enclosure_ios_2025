@@ -12,8 +12,11 @@ enum PushRelay {
     }
 
     /// iOS VoIP push; the server tries production APNs, then sandbox.
-    static func sendVoip(token: String, payload: [String: Any], completion: ((Int, String) -> Void)? = nil) {
-        post("voip", body: ["token": token, "payload": payload], completion: completion)
+    static func sendVoip(token: String, payload: [String: Any], toUid: String? = nil,
+                         completion: ((Int, String) -> Void)? = nil) {
+        var body: [String: Any] = ["token": token, "payload": payload]
+        if let toUid = toUid, !toUid.isEmpty { body["to_uid"] = toUid }   // #20: server finds the token
+        post("voip", body: body, completion: completion)
     }
 
     private static func post(_ path: String, body: [String: Any], completion: ((Int, String) -> Void)?) {
