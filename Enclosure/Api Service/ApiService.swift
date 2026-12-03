@@ -973,13 +973,22 @@ class ApiService {
 
 
 
-    static func profile_update(uid: String, full_name: String, caption: String, photo: Data?, completion: @escaping (Bool, String) -> Void) {
+    /// - Parameters:
+    ///   - gender: "male" | "female" (nil = don't send)
+    ///   - age: age in years, "1"..."120" (nil = don't send)
+    static func profile_update(uid: String, full_name: String, caption: String, gender: String? = nil, age: String? = nil, photo: Data?, completion: @escaping (Bool, String) -> Void) {
         let url = Constant.baseURL + "profile_update"
 
         EnclosureAF.upload(multipartFormData: { formData in
             formData.append(Data(uid.utf8), withName: "uid")
             formData.append(Data(full_name.utf8), withName: "full_name")
             formData.append(Data(caption.utf8), withName: "caption")
+            if let gender = gender, !gender.isEmpty {
+                formData.append(Data(gender.utf8), withName: "gender")
+            }
+            if let age = age, !age.isEmpty {
+                formData.append(Data(age.utf8), withName: "age")
+            }
 
             // Attach image if provided
             if let imageData = photo {

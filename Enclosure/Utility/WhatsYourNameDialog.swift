@@ -7,6 +7,11 @@ struct WhatsYourNameDialog: View {
     @State private var showError: Bool = false
     @State private var isLoading: Bool = false
     @FocusState private var isNameFocused: Bool
+    // Age (1...120) and gender ("male" | "female"), sent with create_name.
+    @State private var age: String = ""
+    @State private var gender: String = ""   // "" until the user taps Male or Female
+    @State private var showAgeError: Bool = false
+    @FocusState private var isAgeFocused: Bool
     
     var body: some View {
         ZStack {
@@ -95,12 +100,64 @@ struct WhatsYourNameDialog: View {
                             .padding(.top, 5)
                     }
                     
+                    // Age: label left, number input right
+                    HStack {
+                        Text("Age")
+                            .foregroundColor(Color("TextColor"))
+                        Spacer()
+                        TextField("0", text: $age)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundColor(Color("black_white_cross"))
+                            .frame(width: 90)
+                            .focused($isAgeFocused)
+                            .onChange(of: age) { newValue in
+                                showAgeError = false
+                                let digits = String(newValue.filter { $0.isASCII && $0.isNumber }.prefix(3))
+                                if digits != newValue { age = digits }
+                            }
+                    }
+                    .font(.custom("Inter18pt-Regular", size: 16))
+                    .padding(.horizontal, 16)
+                    .frame(height: 55)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15)
+                            .stroke(showAgeError ? Color.red : (isAgeFocused ? Color("TextColor") : Color("gray3")), lineWidth: 1.5)
+                    )
+                    .padding(.horizontal, 14)
+                    .padding(.top, 14)
+
+                    if showAgeError {
+                        Text("Enter a valid age (1-120)")
+                            .font(.custom("Inter18pt-Regular", size: 14))
+                            .foregroundColor(.red)
+                            .padding(.leading, 14)
+                            .padding(.top, 5)
+                    }
+
+                    // Gender: tap the Male or Female icon (no label)
+                    HStack(spacing: 12) {
+                        genderTile(value: "male", title: "Male", icon: "ic_male")
+                        genderTile(value: "female", title: "Female", icon: "ic_female")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 14)
+
                     // Submit Button
                     Button(action: {
                         if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             showError = true
+                        } else if WhatsYourNameDialog.parseAge(age) == nil {
+                            showError = false
+                            showAgeError = true
+                            isAgeFocused = true
+                        } else if gender.isEmpty {
+                            showError = false
+                            showAgeError = false
+                            Constant.showToast(message: "Please select Male or Female")
                         } else {
                             showError = false
+                            showAgeError = false
                             isLoading = true
                             submitName()
                         }
@@ -117,7 +174,8 @@ struct WhatsYourNameDialog: View {
                             )
                     }
                     .padding(.horizontal, 25)
-                    .padding(.top, 42)
+                    .padding(.top, 28)
+                    .padding(.bottom, 20)
                     .disabled(isLoading)
                     
                     // if isLoading {
@@ -126,7 +184,8 @@ struct WhatsYourNameDialog: View {
                     //         .padding(.top, 10)
                     // }
                 }
-                .frame(width: 307, height: 356)
+                .frame(width: 307)
+                .fixedSize(horizontal: false, vertical: true)
                 .background(Color("cardBackgroundColornew"))
                 .cornerRadius(10)
                 .shadow(color: Color.black.opacity(0.25), radius: 12, x: 0, y: 6)
@@ -146,6 +205,8 @@ struct WhatsYourNameDialog: View {
     private func submitName() {
         let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? "0"
         let fullName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let genderValue = gender
+        let ageValue = WhatsYourNameDialog.parseAge(age).map(String.init) ?? ""
         
         let urlString = Constant.baseURL + "create_name"
         guard let url = URL(string: urlString) else {
@@ -159,11 +220,15 @@ struct WhatsYourNameDialog: View {
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         
-        let bodyString = "uid=\(uid)&full_name=\(fullName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"
+        // Form values must escape "&", "+", "=" too (.urlQueryAllowed keeps them, so "Ram & Sham" broke).
+        var formSafe = CharacterSet.alphanumerics
+        formSafe.insert(charactersIn: "-._~")
+        func enc(_ v: String) -> String { v.addingPercentEncoding(withAllowedCharacters: formSafe) ?? "" }
+        let bodyString = "uid=\(enc(uid))&full_name=\(enc(fullName))&gender=\(enc(genderValue))&age=\(enc(ageValue))"
         request.httpBody = bodyString.data(using: .utf8)
         
         print("📤 API: create_name")
-        print("📤 Parameters: uid=\(uid), full_name=\(fullName)")
+        print("📤 Parameters: uid=\(uid), full_name=\(fullName), gender=\(genderValue), age=\(ageValue)")
         
         URLSession.shared.dataTask(with: request) { data, response, error in
             DispatchQueue.main.async {
@@ -195,6 +260,8 @@ struct WhatsYourNameDialog: View {
                         // Success - save nameSAved and full_name
                         UserDefaults.standard.set("nameSAved", forKey: "nameSAved")
                         UserDefaults.standard.set(fullName, forKey: Constant.full_name)
+                        UserDefaults.standard.set(genderValue, forKey: Constant.GENDER_KEY)
+                        UserDefaults.standard.set(ageValue, forKey: Constant.AGE_KEY)
                         
                         print("✅ Name saved successfully")
                         withAnimation(.easeOut) {
@@ -212,5 +279,44 @@ struct WhatsYourNameDialog: View {
             }
         }.resume()
     }
-}
 
+    private func genderTile(value: String, title: String, icon: String) -> some View {
+        let selected = gender == value
+        let theme = Color(hex: Constant.themeColor)
+        return Button(action: {
+            isAgeFocused = false
+            isNameFocused = false
+            gender = value
+        }) {
+            HStack(spacing: 8) {
+                Image(icon)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 22, height: 22)
+                    .foregroundColor(selected ? .white : Color("gray3"))
+                Text(title)
+                    .font(.custom("Inter18pt-Regular", size: 16))
+                    .foregroundColor(selected ? .white : Color("TextColor"))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 55)
+            .background(
+                RoundedRectangle(cornerRadius: 15)
+                    .fill(selected ? theme : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 15)
+                    .stroke(selected ? theme : Color("gray3"), lineWidth: 1.5)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Returns the age if it is 1...120, otherwise nil.
+    static func parseAge(_ raw: String) -> Int? {
+        guard let a = Int(raw.trimmingCharacters(in: .whitespaces)), (1...120).contains(a) else { return nil }
+        return a
+    }
+}

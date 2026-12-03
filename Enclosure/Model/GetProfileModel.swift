@@ -16,6 +16,8 @@ struct GetProfileModel: Codable, Equatable {
     let f_token: String
     let device_type: String
     let themeColor: String?
+    let gender: String?   // "male" | "female" — nil until backend returns it
+    let age: String?      // "1"..."120" (sent as a string by get_profile)
 
     enum CodingKeys: String, CodingKey {
         case full_name = "full_name"
@@ -26,5 +28,7 @@ struct GetProfileModel: Codable, Equatable {
         case f_token = "f_token"
         case device_type = "device_type"
         case themeColor = "themeColor"
+        case gender = "gender"
+        case age = "age"
     }
 }
