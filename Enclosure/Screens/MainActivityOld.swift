@@ -1444,7 +1444,7 @@ struct MainActivityOld: View {
             return
         }
         
-        let roomId = "\(Int(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 1000...9999))"
+        let roomId = CallRoomId.make()
         
         if isVideoCall {
             let payload = VideoCallPayload(

@@ -874,9 +874,7 @@ extension callView {
     }
     
     private func generateRoomId() -> String {
-        let timestamp = Int(Date().timeIntervalSince1970 * 1000)
-        let random = Int.random(in: 1000...9999)
-        return "\(timestamp)\(random)"
+        CallRoomId.make()
     }
     
     private func backArrowButton() -> some View {
