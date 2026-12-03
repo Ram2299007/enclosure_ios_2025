@@ -13,9 +13,9 @@
 	<key>CFBundlePackageType</key>
 	<string>XPC!</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>
@@ -23,10 +23,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).NotificationViewController</string>
 		<key>UNNotificationExtensionCategory</key>
-		<array>
-			<!-- CHAT_MESSAGE removed - using native Communication Notifications instead -->
-			<!-- Content Extension is disabled for chat notifications to use WhatsApp-like native UI -->
-		</array>
+		<array/>
 		<key>UNNotificationExtensionDefaultContentHidden</key>
 		<true/>
 		<key>UNNotificationExtensionUserInteractionEnabled</key>
