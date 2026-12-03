@@ -66,10 +66,21 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                     ? AnyView(RestoreBackupView { top?.presentedViewController?.dismiss(animated: true) })
                     : which == "pay"   // `-openChatBackup pay`: the Premium plans screen
                     ? AnyView(NavigationStack { PayView() })
+                    : which == "number"   // `-openChatBackup number`: the login phone-number screen
+                    ? AnyView(NavigationStack { whatsYourNumber() })
                     : AnyView(NavigationStack { ChatBackupView() })
                 let host = UIHostingController(rootView: view)
                 host.modalPresentationStyle = .fullScreen
                 top?.present(host, animated: false)
+            }
+        }
+        // Test hook (Debug only): `-otpSendTest +8600000000123` runs the login "Send code" request,
+        // so a country without SMS shows the "Coming soon for your country" toast.
+        if let number = UserDefaults.standard.string(forKey: "otpSendTest"), !number.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                let vm = SendOTPViewModel()
+                EnclosureApp.otpTestModel = vm
+                vm.sendOTP(mobileNo: number, cID: "1", cCode: "+86")
             }
         }
         // #12 test hook (Debug only): `-icloudTest <password>` sets the backup password (new key),
@@ -621,6 +632,7 @@ extension Notification.Name {
 
 @main
 struct EnclosureApp: App {
+    static var otpTestModel: SendOTPViewModel?   // keeps the -otpSendTest request alive
     let persistenceController = PersistenceController.shared
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @Environment(\.scenePhase) var scenePhase
