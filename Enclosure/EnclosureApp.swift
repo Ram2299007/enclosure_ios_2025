@@ -70,6 +70,41 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                 top?.present(host, animated: false)
             }
         }
+        // #12 test hook (Debug only): `-icloudTest <password>` sets the backup password (new key),
+        // backs up to iCloud, finds the file, checks a wrong password, restores with the password
+        // and with the recovery code (restore only adds missing rows). Logs "🧪 [ICloudTest]".
+        if let pw = UserDefaults.standard.string(forKey: "icloudTest"), !pw.isEmpty {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
+                func log(_ s: String) { NSLog("🧪 [ICloudTest] \(s)") }
+                log("signed in: \(ICloudBackup.isSignedIn), uid: \(ICloudBackup.uid)")
+                do {
+                    log("container folder: \(try ICloudBackup.folder().path)")
+                    let code = try ICloudBackup.setPassword(pw)
+                    let r = try ICloudBackup.backupNow()
+                    log("backed up \(r.messages) messages, \(r.media) media, size \(ICloudBackup.lastBackupSize)")
+                    log("upload problem: \(ICloudBackup.uploadProblem(wait: 20) ?? "none (uploaded)")")
+                    let sem = DispatchSemaphore(value: 0)
+                    var found: ICloudBackup.Info?
+                    ICloudBackup.find(timeout: 30) { res in
+                        if case .success(let i) = res { found = i } else if case .failure(let e) = res { log("find error: \(e)") }
+                        sem.signal()
+                    }
+                    sem.wait()
+                    guard let info = found else { log("FAILED: backup not found in iCloud"); return }
+                    log("found \(info.url.lastPathComponent) size \(info.size) date \(String(describing: info.date))")
+                    do { _ = try ICloudBackup.restore(info, secret: pw + "x"); log("WRONG PASSWORD ACCEPTED") }
+                    catch { log("wrong password refused: \(error.localizedDescription)") }
+                    let a = try ICloudBackup.restore(info, secret: pw)
+                    log("restore with password OK: \(a.messages) new messages, \(a.media) new media")
+                    let b = try ICloudBackup.restore(info, secret: code)
+                    log("restore with recovery code OK: \(b.messages) new messages, \(b.media) new media")
+                    log("key kept after restore: \(ICloudBackup.hasKey)")
+                    log("PASSED")
+                } catch {
+                    log("FAILED: \(error.localizedDescription)")
+                }
+            }
+        }
         // #19 test hook (Debug builds only): `-groupCallTest <call room id> [-groupCallVideo 1]`
         // opens the group call screen for that call (the Simulator can't do 1:1 calls).
         if let call = UserDefaults.standard.string(forKey: "groupCallTest"), !call.isEmpty {

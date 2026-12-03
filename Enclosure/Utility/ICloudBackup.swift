@@ -186,6 +186,32 @@ enum ICloudBackup {
         return r
     }
 
+    // MARK: - Upload state
+
+    /// Why the last backup is not in iCloud yet (nil when it uploaded or is still uploading normally).
+    /// Waits up to `wait` seconds for iCloud to either finish or report an error. Call off the main thread.
+    static func uploadProblem(wait: TimeInterval = 0) -> String? {
+        guard isSignedIn, let dir = try? folder() else { return nil }
+        var url = dir.appendingPathComponent(fileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let end = Date().addingTimeInterval(wait)
+        repeat {
+            url.removeAllCachedResourceValues()
+            let v = try? url.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey, .ubiquitousItemUploadingErrorKey])
+            if v?.ubiquitousItemIsUploaded == true { return nil }
+            if let e = v?.ubiquitousItemUploadingError {
+                let text = "\(e.localizedDescription) \((e.userInfo[NSUnderlyingErrorKey] as? NSError)?.localizedDescription ?? "")".lowercased()
+                if e.code == NSUbiquitousFileUbiquityServerNotAvailable || text.contains("quota") {
+                    return "Your iCloud storage is full, so this backup is only on this iPhone. Free up iCloud space or upgrade your iCloud plan, then tap Back up again."
+                }
+                return "This backup is not in iCloud yet: \(e.localizedDescription)"
+            }
+            if Date() >= end { break }
+            Thread.sleep(forTimeInterval: 1)
+        } while true
+        return nil
+    }
+
     // MARK: - Find / restore
 
     /// Looks for this account's backup in iCloud (also files not downloaded to this phone yet).

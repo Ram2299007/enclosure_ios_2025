@@ -181,6 +181,12 @@ struct ChatBackupView: View {
         if let at = ICloudBackup.lastBackupAt {
             let c = ICloudBackup.lastCounts
             lastLine = "iCloud: \(Self.describe(at))\nSize: \(Self.size(ICloudBackup.lastBackupSize)) · \(c.messages) messages, \(c.media) media files"
+            if statusKind == .none {
+                DispatchQueue.global(qos: .utility).async {
+                    guard let p = ICloudBackup.uploadProblem() else { return }
+                    DispatchQueue.main.async { if statusKind == .none { setStatus(p, .problem) } }
+                }
+            }
         } else {
             lastLine = ICloudBackup.isSignedIn ? "iCloud: never" : "iCloud: not signed in. Sign in to iCloud in Settings to back up."
         }
@@ -215,9 +221,12 @@ struct ChatBackupView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let r = try ICloudBackup.backupNow()
+                DispatchQueue.main.async { setStatus("Uploading to iCloud...", .working) }
+                let problem = ICloudBackup.uploadProblem(wait: 20)
                 DispatchQueue.main.async {
                     refreshLast()
-                    setStatus("Backup done: \(r.messages) messages, \(r.media) media files.", .done)
+                    if let p = problem { setStatus(p, .problem) }
+                    else { setStatus("Backup done: \(r.messages) messages, \(r.media) media files.", .done) }
                 }
             } catch {
                 DispatchQueue.main.async { setStatus("Backup failed: \(error.localizedDescription)", .problem) }
