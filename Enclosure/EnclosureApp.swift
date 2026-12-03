@@ -105,6 +105,26 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                 }
             }
         }
+        // Test hook (Debug only): `-sendTest "<to uid>|<text>"` sends a text through the inbox,
+        // copying the shape of my last own text in that chat (for tests without tapping).
+        if let spec = UserDefaults.standard.string(forKey: "sendTest"), let bar = spec.firstIndex(of: "|") {
+            let to = String(spec[..<bar]), text = String(spec[spec.index(after: bar)...])
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+                let me = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+                guard var b = LocalMessageStore.shared.page(chatUid: to, limit: 200)
+                        .first(where: { ($0["uid"] as? String) == me && ($0["dataType"] as? String ?? "").lowercased() == "text" }) else {
+                    NSLog("🧪 [SendTest] no own text in chat \(to) to copy"); return
+                }
+                let now = Int64(Date().timeIntervalSince1970 * 1000)
+                b["modelId"] = "sendtest\(now)"
+                b["message"] = text
+                b["timestamp"] = now
+                b.removeValue(forKey: "emojiModel"); b.removeValue(forKey: "emojiCount")
+                InboxClient.shared.start()
+                InboxClient.shared.sendMessage(b)
+                NSLog("🧪 [SendTest] sent \(b["modelId"] ?? "") to \(to)")
+            }
+        }
         // #19 test hook (Debug builds only): `-groupCallTest <call room id> [-groupCallVideo 1]`
         // opens the group call screen for that call (the Simulator can't do 1:1 calls).
         if let call = UserDefaults.standard.string(forKey: "groupCallTest"), !call.isEmpty {
