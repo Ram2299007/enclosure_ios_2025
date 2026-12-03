@@ -58,236 +58,189 @@ struct PayView: View {
                 .onTapGesture { hideKeyboard() }
 
             VStack(spacing: 0) {
-                // Header banner
-                ZStack {
-                    Image("pnglabel")
-                        .resizable()
-                        .renderingMode(.template)
-                        .foregroundColor(themeColor)
-                        .scaledToFill()
-                        .frame(height: 50)
-                        .clipped()
-                    Text("Enclosure Exclusive Features")
-                        .font(.custom("Inter18pt-Medium", size: 17))
-                        .fontWeight(.bold)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                }
-                .frame(height: 50)
-                .padding(.top, 60)
-                .padding(.horizontal, 20)
-
-                Spacer()
-
-                // Features card — centered on screen
-                HStack(alignment: .top, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Sleep Lock")
-                            .font(.custom("Inter18pt-Medium", size: 14))
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.leading, 25)
-                            .padding(.top, 23)
-                        Text("Themes")
-                            .font(.custom("Inter18pt-Medium", size: 14))
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.leading, 25)
-                            .padding(.top, 16)
-                        Spacer()
-                    }
-                    .frame(width: 223, height: 100, alignment: .leading)
-                    .background(backgroundTintColor)
-                    .cornerRadius(8)
-
-                    VStack(spacing: 6) {
-                        Spacer()
-                        if isPremiumUnlocked {
-                            Image(systemName: "checkmark.seal.fill")
-                                .foregroundColor(.green)
-                                .font(.system(size: 22))
-                            Text("Active")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(.green)
-                        } else {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(Color("TextColor"))
-                                    .frame(width: 22, height: 22)
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color("TextColor"), lineWidth: 2))
-                                Image(systemName: "checkmark")
-                                    .foregroundColor(colorScheme == .dark ? .black : Color(red: 0xF6/255, green: 0xF7/255, blue: 0xFF/255))
-                                    .font(.system(size: 12, weight: .bold))
-                            }
-                            .padding(.leading, 14)
-                        }
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 100)
-                }
-                .padding(.horizontal, 20)
-
-                // Expiry / renewal info
-                if isPremiumUnlocked && !expiryDateString.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "calendar")
-                                .font(.system(size: 12))
-                                .foregroundColor(.green.opacity(0.8))
-                            Text("Premium active until \(expiryDateString)")
-                                .font(.custom("Inter18pt-Medium", size: 13))
-                                .foregroundColor(.green.opacity(0.8))
-                        }
-                        HStack(spacing: 6) {
-                            Image(systemName: "clock")
-                                .font(.system(size: 12))
-                                .foregroundColor(.green.opacity(0.6))
-                            Text("\(remainingDays) day\(remainingDays == 1 ? "" : "s") remaining")
-                                .font(.custom("Inter18pt-Medium", size: 12))
-                                .foregroundColor(.green.opacity(0.6))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 10)
-                }
-
-                if isExpired {
-                    HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundColor(.orange)
-                        Text("Subscription expired. Please renew.")
-                            .font(.custom("Inter18pt-Medium", size: 13))
-                            .foregroundColor(.orange)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 10)
-                }
-
-                Spacer()
-
-                // Texts just above the button
-                Text("Make this app more valuable & premium*")
-                    .font(.custom("Inter18pt-Medium", size: 15))
-                    .foregroundColor(Color("TextColor"))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-
-                Text(isPremiumUnlocked ? "" : billingInfo)
-                    .font(.custom("Inter18pt-Medium", size: 12))
-                    .foregroundColor(Color("TextColor").opacity(0.5))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 6)
-                    .padding(.horizontal, 20)
-
-                if !isPremiumUnlocked, let plans = plans, !plans.isEmpty {
-                    // Swipe pager: one big premium card per plan
-                    TabView(selection: $selectedPlan) {
-                        ForEach(plans.indices, id: \.self) { i in
-                            planCard(plans[i])
-                                .padding(.horizontal, 20)
-                                .tag(plans[i]["id"] as? String ?? "")
-                        }
-                    }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    .frame(height: 190)
-                    .padding(.top, 12)
-
-                    HStack(spacing: 6) {
-                        ForEach(plans.indices, id: \.self) { i in
-                            let on = (plans[i]["id"] as? String) == (selectedPlanInfo?["id"] as? String)
-                            Capsule()
-                                .fill(on ? themeColor : Color(hex: "#9EA6B9").opacity(0.35))
-                                .frame(width: on ? 22 : 8, height: 8)
-                                .onTapGesture { withAnimation { selectedPlan = plans[i]["id"] as? String ?? selectedPlan } }
-                        }
-                    }
-                    .animation(.easeInOut(duration: 0.2), value: selectedPlan)
-                    .padding(.top, 10)
-                }
-
-                if let err = paymentErrorMessage {
-                    Text(err)
-                        .font(.custom("Inter18pt-Medium", size: 13))
-                        .foregroundColor(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20)
-                        .padding(.top, 8)
-                }
-
-                Spacer(minLength: 16)
-
-                // Action button
-                if isPremiumUnlocked {
-                    HStack(spacing: 8) {
-                        Image(systemName: "lock.open.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Features Unlocked")
-                            .font(.custom("Inter18pt-Medium", size: 16))
-                            .fontWeight(.semibold)
-                    }
-                    .foregroundColor(.green)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(Color.green.opacity(0.12))
-                    .cornerRadius(14)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 30)
-                } else {
-                    Button(action: {
-                        guard !isPaymentLoading else { return }
-                        paymentErrorMessage = nil
-                        startPayment()
-                    }) {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        // Header banner
                         ZStack {
-                            if isPaymentLoading {
-                                HStack(spacing: 8) {
-                                    ProgressView()
-                                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                                    Text("Setting up…")
-                                        .font(.custom("Inter18pt-Medium", size: 15))
-                                        .foregroundColor(.white)
-                                }
-                            } else {
-                                Text(selectedPlanInfo == nil ? (plansFailed ? "Try again" : "Loading plans…")
-                                     : (isExpired ? "Renew \(priceLabel)" : "Subscribe \(priceLabel)"))
-                                    .font(.custom("Inter18pt-Medium", size: 16))
-                                    .fontWeight(.semibold)
-                                    .foregroundColor(.white)
-                            }
+                            Image("pnglabel")
+                                .resizable()
+                                .renderingMode(.template)
+                                .foregroundColor(themeColor)
+                                .scaledToFill()
+                                .frame(height: 50)
+                                .clipped()
+                            Text("Enclosure Exclusive Features")
+                                .font(.custom("Inter18pt-Medium", size: 17))
+                                .fontWeight(.bold)
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
                         }
+                        .frame(height: 50)
+                        .padding(.top, 20)
+                        .padding(.horizontal, 20)
+
+                        Text("Make this app more valuable & premium")
+                            .font(.custom("Inter18pt-Medium", size: 13))
+                            .foregroundColor(Color("TextColor").opacity(0.6))
+                            .padding(.top, 6)
+
+                        featuresCard
+                            .padding(.horizontal, 20)
+                            .padding(.top, 20)
+
+                        if isPremiumUnlocked && !expiryDateString.isEmpty {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Premium active until \(expiryDateString)")
+                                    .font(.custom("Inter18pt-Medium", size: 14))
+                                    .fontWeight(.bold)
+                                Text("\(remainingDays) day\(remainingDays == 1 ? "" : "s") remaining")
+                                    .font(.custom("Inter18pt-Medium", size: 12))
+                                    .opacity(0.8)
+                            }
+                            .foregroundColor(.green)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Color.green.opacity(0.1)))
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
+                        }
+
+                        if isExpired {
+                            Text("⚠ Your premium has expired. Choose a plan to renew.")
+                                .font(.custom("Inter18pt-Medium", size: 13))
+                                .foregroundColor(.orange)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.1)))
+                                .padding(.horizontal, 20)
+                                .padding(.top, 12)
+                        }
+
+                        if !isPremiumUnlocked, let plans = plans, !plans.isEmpty {
+                            Text("Choose your plan")
+                                .font(.custom("Inter18pt-Medium", size: 16))
+                                .fontWeight(.bold)
+                                .foregroundColor(Color("TextColor"))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 20)
+                                .padding(.top, 24)
+
+                            // Swipe pager: one big premium card per plan
+                            TabView(selection: $selectedPlan) {
+                                ForEach(plans.indices, id: \.self) { i in
+                                    planCard(plans[i])
+                                        .padding(.horizontal, 20)
+                                        .tag(plans[i]["id"] as? String ?? "")
+                                }
+                            }
+                            .tabViewStyle(.page(indexDisplayMode: .never))
+                            .frame(height: 140)
+                            .padding(.top, 12)
+
+                            HStack(spacing: 6) {
+                                ForEach(plans.indices, id: \.self) { i in
+                                    let on = (plans[i]["id"] as? String) == (selectedPlanInfo?["id"] as? String)
+                                    Capsule()
+                                        .fill(on ? themeColor : Color(hex: "#9EA6B9").opacity(0.35))
+                                        .frame(width: on ? 22 : 8, height: 8)
+                                        .onTapGesture { withAnimation { selectedPlan = plans[i]["id"] as? String ?? selectedPlan } }
+                                }
+                            }
+                            .animation(.easeInOut(duration: 0.2), value: selectedPlan)
+                            .padding(.top, 12)
+                        }
+                    }
+                    .padding(.bottom, 8)
+                }
+
+                // Bottom action area: always visible
+                VStack(spacing: 0) {
+                    if let err = paymentErrorMessage {
+                        Text(err)
+                            .font(.custom("Inter18pt-Medium", size: 13))
+                            .foregroundColor(.red)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 6)
+                    }
+
+                    if !isPremiumUnlocked && !billingInfo.isEmpty {
+                        Text(billingInfo)
+                            .font(.custom("Inter18pt-Medium", size: 12))
+                            .foregroundColor(Color("TextColor").opacity(0.55))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 8)
+                    }
+
+                    if isPremiumUnlocked {
+                        HStack(spacing: 8) {
+                            Image(systemName: "lock.open.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("Features Unlocked")
+                                .font(.custom("Inter18pt-Medium", size: 16))
+                                .fontWeight(.semibold)
+                        }
+                        .foregroundColor(.green)
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
-                        .background(themeColor)
+                        .background(Color.green.opacity(0.12))
                         .cornerRadius(14)
-                    }
-                    .disabled(isPaymentLoading)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 10)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 24)
+                    } else {
+                        Button(action: {
+                            guard !isPaymentLoading else { return }
+                            paymentErrorMessage = nil
+                            startPayment()
+                        }) {
+                            ZStack {
+                                if isPaymentLoading {
+                                    HStack(spacing: 8) {
+                                        ProgressView()
+                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                        Text("Setting up…")
+                                            .font(.custom("Inter18pt-Medium", size: 15))
+                                            .foregroundColor(.white)
+                                    }
+                                } else {
+                                    Text(selectedPlanInfo == nil ? (plansFailed ? "Try again" : "Loading plans…")
+                                         : (isExpired ? "Renew \(priceLabel)" : "Subscribe \(priceLabel)"))
+                                        .font(.custom("Inter18pt-Medium", size: 16))
+                                        .fontWeight(.semibold)
+                                        .foregroundColor(.white)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(themeColor)
+                            .cornerRadius(14)
+                        }
+                        .disabled(isPaymentLoading)
+                        .padding(.horizontal, 20)
 
-                    // Terms & Privacy Policy — required for App Store
-                    HStack(spacing: 3) {
-                        Text("By subscribing you agree to our")
-                            .foregroundColor(Color("TextColor").opacity(0.45))
-                        NavigationLink(destination: TermsAndConditionsView()) {
-                            Text("Terms")
-                                .foregroundColor(themeColor)
+                        // Terms & Privacy Policy — required for App Store
+                        HStack(spacing: 3) {
+                            Text("By subscribing you agree to our")
+                                .foregroundColor(Color("TextColor").opacity(0.45))
+                            NavigationLink(destination: TermsAndConditionsView()) {
+                                Text("Terms")
+                                    .foregroundColor(themeColor)
+                            }
+                            Text("&")
+                                .foregroundColor(Color("TextColor").opacity(0.45))
+                            NavigationLink(destination: PrivacyPolicyView()) {
+                                Text("Privacy Policy")
+                                    .foregroundColor(themeColor)
+                            }
                         }
-                        Text("&")
-                            .foregroundColor(Color("TextColor").opacity(0.45))
-                        NavigationLink(destination: PrivacyPolicyView()) {
-                            Text("Privacy Policy")
-                                .foregroundColor(themeColor)
-                        }
+                        .font(.custom("Inter18pt-Medium", size: 11))
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.top, 10)
+                        .padding(.bottom, 20)
                     }
-                    .font(.custom("Inter18pt-Medium", size: 11))
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 24)
                 }
+                .padding(.top, 8)
             }
         }
         .navigationTitle("Pay")
@@ -431,6 +384,60 @@ struct PayView: View {
         }
     }
 
+    /// "What you get": the premium features, with Active / Locked status.
+    private var featuresCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("WHAT YOU GET")
+                    .font(.custom("Inter18pt-Medium", size: 11))
+                    .fontWeight(.bold)
+                    .kerning(0.9)
+                    .foregroundColor(.white.opacity(0.7))
+                Spacer()
+                if isPremiumUnlocked {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.seal.fill")
+                        Text("Active").fontWeight(.bold)
+                    }
+                    .font(.custom("Inter18pt-Medium", size: 12))
+                    .foregroundColor(.green)
+                } else {
+                    Text("Locked")
+                        .font(.custom("Inter18pt-Medium", size: 11))
+                        .foregroundColor(.white.opacity(0.7))
+                }
+            }
+            featureRow(icon: "unlock", tint: true, title: "Sleep Lock", detail: "Keep your chats locked while you are away")
+            featureRow(icon: "theme", tint: false, title: "Themes", detail: "Choose your own colour for the whole app")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(backgroundTintColor))
+    }
+
+    private func featureRow(icon: String, tint: Bool, title: String, detail: String) -> some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12).fill(themeColor)
+                if tint {
+                    Image(icon).resizable().renderingMode(.template).foregroundColor(.white).scaledToFit().frame(width: 20, height: 20)
+                } else {
+                    Image(icon).resizable().scaledToFit().frame(width: 22, height: 22)
+                }
+            }
+            .frame(width: 38, height: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.custom("Inter18pt-Medium", size: 15))
+                    .fontWeight(.bold)
+                    .foregroundColor(.white)
+                Text(detail)
+                    .font(.custom("Inter18pt-Medium", size: 12))
+                    .foregroundColor(.white.opacity(0.65))
+            }
+        }
+    }
+
     /// One big premium card: theme gradient, price, per-month price, savings badge.
     @ViewBuilder
     private func planCard(_ p: [String: Any]) -> some View {
@@ -467,11 +474,6 @@ struct PayView: View {
             Text(sub)
                 .font(.custom("Inter18pt-Medium", size: 13))
                 .foregroundColor(.white.opacity(0.85))
-            Spacer(minLength: 8)
-            Text("✓ Sleep Lock    ✓ Themes")
-                .font(.custom("Inter18pt-Medium", size: 12))
-                .fontWeight(.bold)
-                .foregroundColor(.white)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
