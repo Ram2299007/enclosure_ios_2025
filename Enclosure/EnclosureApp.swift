@@ -120,9 +120,18 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                 b["message"] = text
                 b["timestamp"] = now
                 b.removeValue(forKey: "emojiModel"); b.removeValue(forKey: "emojiCount")
+                // Same path as the send button (inbox + PHP metadata, so the receiver's chat list
+                // shows the unread count and time).
+                b["id"] = b["modelId"]
+                let f = DateFormatter(); f.dateFormat = "hh:mm a"
+                b["time"] = f.string(from: Date()).lowercased()
+                guard let model = ChattingScreen.parseMessageFromDict(b, messageId: "sendtest\(now)") else {
+                    NSLog("🧪 [SendTest] could not build the message"); return
+                }
                 InboxClient.shared.start()
-                InboxClient.shared.sendMessage(b)
-                NSLog("🧪 [SendTest] sent \(b["modelId"] ?? "") to \(to)")
+                MessageUploadService.shared.uploadMessage(model: model, userFTokenKey: "") { ok, err in
+                    NSLog("🧪 [SendTest] sent \(model.id) to \(to): \(ok) \(err ?? "")")
+                }
             }
         }
         // #19 test hook (Debug builds only): `-groupCallTest <call room id> [-groupCallVideo 1]`

@@ -68,6 +68,9 @@ struct ChattingScreen: View {
     @State private var downArrowCount: Int = 0
     @State private var showDownArrowCount: Bool = false
     @State private var lastShownMessageId: String? = nil   // newest message id we already handled (unseen counter)
+    @State private var unreadFirstId: String? = nil        // first unread message when the chat was opened ("N unread messages" band)
+    @State private var unreadBandCount: Int = 0
+    @State private var unreadMarkDone = false
     @State private var maxMessageLength: Int = 1000
     
     // Message list state
@@ -1241,6 +1244,18 @@ struct ChattingScreen: View {
                                     },
                                     isLastMessage: index == (isSearching ? filteredMessages.count : messages.count) - 1
                                 )
+                                    .padding(.top, message.id == unreadFirstId ? 40 : 0)
+                                    .overlay(alignment: .top) {
+                                        if message.id == unreadFirstId {
+                                            Text(unreadBandCount == 1 ? "1 unread message" : "\(unreadBandCount) unread messages")
+                                                .font(.custom("Inter18pt-Medium", size: 13))
+                                                .foregroundColor(Color(hex: Constant.themeColor))
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 6)
+                                                .background(Color(hex: Constant.themeColor).opacity(0.12))
+                                                .padding(.top, 4)
+                                        }
+                                    }
                                     .id(message.id)
                                     .onAppear {
                                         // Optimize: Only handle visibility for last item to reduce overhead
@@ -1307,7 +1322,13 @@ struct ChattingScreen: View {
                     hasPerformedInitialScroll = true
                     hasScrolledToBottom = true
                     isInitialScrollInProgress = true
-                    scrollToBottom(animated: false)
+                    if let firstUnread = markFirstUnread() {
+                        // WhatsApp style: open at the "N unread messages" band, not at the very bottom
+                        proxy.scrollTo(firstUnread, anchor: .top)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { proxy.scrollTo(firstUnread, anchor: .top) }
+                    } else {
+                        scrollToBottom(animated: false)
+                    }
                     isInitialScrollInProgress = false
                     initialScrollCompletedTime = Date()
                     allowAnimatedScroll = true
@@ -2832,7 +2853,7 @@ struct ChattingScreen: View {
         for row in LocalMessageStore.shared.page(chatUid: contact.uid, limit: 100000) {
             guard let text = row["message"] as? String, !text.isEmpty, text.lowercased().contains(q),
                   let id = row["modelId"] as? String,
-                  let chatMessage = parseMessageFromDict(row, messageId: id) else { continue }
+                  let chatMessage = Self.parseMessageFromDict(row, messageId: id) else { continue }
             foundMessages.append(chatMessage)
         }
         filteredMessages = foundMessages.sorted { $0.timestamp > $1.timestamp }
@@ -3248,7 +3269,7 @@ struct ChattingScreen: View {
         let rows = LocalMessageStore.shared.page(chatUid: contact.uid, limit: limit)
         return rows.compactMap { d -> ChatMessage? in
             guard let id = d["modelId"] as? String, !id.isEmpty else { return nil }
-            return parseMessageFromDict(d, messageId: id)
+            return Self.parseMessageFromDict(d, messageId: id)
         }
         .filter { Self.shownDataTypes.contains($0.dataType) }
         .sorted { $0.timestamp < $1.timestamp }
@@ -3286,7 +3307,7 @@ struct ChattingScreen: View {
         let older = LocalMessageStore.shared.page(chatUid: contact.uid, beforeTs: Int64(lastTs), limit: 20)
             .compactMap { d -> ChatMessage? in
                 guard let id = d["modelId"] as? String, !id.isEmpty, !existing.contains(id) else { return nil }
-                return parseMessageFromDict(d, messageId: id)
+                return Self.parseMessageFromDict(d, messageId: id)
             }
             .filter { Self.shownDataTypes.contains($0.dataType) }
         guard !older.isEmpty else {
@@ -3329,7 +3350,7 @@ struct ChattingScreen: View {
         }
     }
 
-    private func parseMessageFromDict(_ dict: [String: Any], messageId: String) -> ChatMessage? {
+    static func parseMessageFromDict(_ dict: [String: Any], messageId: String) -> ChatMessage? {
         do {
             // Extract all fields matching Android messageModel structure
             let uid = dict["uid"] as? String ?? ""
@@ -3477,6 +3498,27 @@ struct ChattingScreen: View {
         loadMoreFromPhone()
     }
     
+    /// Marks where the unread messages start (count comes from the chat list badge). Runs once per open.
+    /// Returns the id to scroll to, or nil when there is nothing unread.
+    private func markFirstUnread() -> String? {
+        guard !unreadMarkDone else { return nil }
+        unreadMarkDone = true
+        let want = contact.notification
+        guard want > 0 else { return nil }
+        let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        var seen = 0
+        var firstId: String? = nil
+        for m in messages.reversed() where m.uid != myUid {
+            seen += 1
+            firstId = m.id
+            if seen >= want { break }
+        }
+        guard let id = firstId else { return nil }
+        unreadFirstId = id
+        unreadBandCount = seen
+        return id
+    }
+
     /// Scroll to the bottom message, optionally animated (mirrors Android smooth scroll)
     private func scrollToBottom(animated: Bool) {
         guard let lastId = messages.last?.id, let proxy = scrollViewProxy else {
