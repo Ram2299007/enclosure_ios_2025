@@ -2835,6 +2835,33 @@ class ApiService {
             }
     }
 
+    /// Plans and prices for this user's country (the server decides the price). nil on failure.
+    func getPremiumPlans(uid: String, completion: @escaping ([String: Any]?) -> Void) {
+        let endpoint = Constant.baseURL + "get_premium_plans"
+        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
+            .responseData { [weak self] response in
+                guard let json = self?.parseStoryResponse(response.data),
+                      (json["success"] as? String) == "1",
+                      json["plans"] is [[String: Any]] else { completion(nil); return }
+                completion(json)
+            }
+    }
+
+    /// Cashfree order for a premium plan id (m1, m3, m6, y1). Amount and currency come from the server.
+    func createPremiumOrder(uid: String, plan: String,
+                            completion: @escaping (_ ok: Bool, _ sessionId: String, _ orderId: String, _ cfEnv: String) -> Void) {
+        let endpoint = Constant.baseURL + "create_premium_order"
+        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid, "plan": plan], encoding: URLEncoding.default)
+            .responseData { [weak self] response in
+                guard let json = self?.parseStoryResponse(response.data),
+                      (json["success"] as? String) == "1",
+                      let sessionId = json["payment_session_id"] as? String,
+                      let orderId = json["order_id"] as? String
+                else { completion(false, "", "", ""); return }
+                completion(true, sessionId, orderId, json["cf_env"] as? String ?? "SANDBOX")
+            }
+    }
+
     func createCashfreeIPGOrder(uid: String, amount: Double, currency: String,
                                 customerPhone: String, customerEmail: String,
                                 completion: @escaping (Bool, String, String) -> Void) {

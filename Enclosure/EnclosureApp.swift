@@ -64,6 +64,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                 while let p = top?.presentedViewController { top = p }
                 let view: AnyView = which == "restore"
                     ? AnyView(RestoreBackupView { top?.presentedViewController?.dismiss(animated: true) })
+                    : which == "pay"   // `-openChatBackup pay`: the Premium plans screen
+                    ? AnyView(NavigationStack { PayView() })
                     : AnyView(NavigationStack { ChatBackupView() })
                 let host = UIHostingController(rootView: view)
                 host.modalPresentationStyle = .fullScreen

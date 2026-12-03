@@ -21,16 +21,21 @@ struct PayView: View {
     @State private var pendingOrderId = ""
     @State private var paymentErrorMessage: String? = nil
 
-    // Locale-based gateway selection
-    private var localeCurrencyCode: String {
-        Locale.current.currency?.identifier ?? "INR"
+    // Plans come from the server (get_premium_plans): the price depends on the country of the
+    // user's verified phone number and is decided by the server, never by the app.
+    @State private var plans: [[String: Any]]? = nil
+    @State private var plansFailed = false
+    @State private var selectedPlan = "y1"
+
+    private var selectedPlanInfo: [String: Any]? {
+        guard let plans = plans, !plans.isEmpty else { return nil }
+        return plans.first { ($0["id"] as? String) == selectedPlan } ?? plans.last
     }
-    private var isINRUser: Bool { localeCurrencyCode == "INR" }
-    private var priceLabel: String { isINRUser ? "₹99" : "$1.99" }
+    private var priceLabel: String { selectedPlanInfo?["price"] as? String ?? "" }
     private var billingInfo: String {
-        isINRUser
-            ? "₹99 one-time. Unlocks premium for 3 months."
-            : "$1.99 one-time. Unlocks premium for 3 months."
+        guard let p = selectedPlanInfo else { return "" }
+        let label = (p["label"] as? String ?? "").lowercased()
+        return "\(priceLabel) one-time payment. Premium for \(label). No auto-renewal."
     }
 
     private var themeColor: Color {
@@ -171,12 +176,38 @@ struct PayView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
 
-                Text(billingInfo)
+                Text(isPremiumUnlocked ? "" : billingInfo)
                     .font(.custom("Inter18pt-Medium", size: 12))
                     .foregroundColor(Color("TextColor").opacity(0.5))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 6)
                     .padding(.horizontal, 20)
+
+                if !isPremiumUnlocked, let plans = plans, !plans.isEmpty {
+                    // Swipe pager: one big premium card per plan
+                    TabView(selection: $selectedPlan) {
+                        ForEach(plans.indices, id: \.self) { i in
+                            planCard(plans[i])
+                                .padding(.horizontal, 20)
+                                .tag(plans[i]["id"] as? String ?? "")
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .frame(height: 190)
+                    .padding(.top, 12)
+
+                    HStack(spacing: 6) {
+                        ForEach(plans.indices, id: \.self) { i in
+                            let on = (plans[i]["id"] as? String) == (selectedPlanInfo?["id"] as? String)
+                            Capsule()
+                                .fill(on ? themeColor : Color(hex: "#9EA6B9").opacity(0.35))
+                                .frame(width: on ? 22 : 8, height: 8)
+                                .onTapGesture { withAnimation { selectedPlan = plans[i]["id"] as? String ?? selectedPlan } }
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.2), value: selectedPlan)
+                    .padding(.top, 10)
+                }
 
                 if let err = paymentErrorMessage {
                     Text(err)
@@ -221,7 +252,8 @@ struct PayView: View {
                                         .foregroundColor(.white)
                                 }
                             } else {
-                                Text(isExpired ? "Renew \(priceLabel)" : "Subscribe \(priceLabel)")
+                                Text(selectedPlanInfo == nil ? (plansFailed ? "Try again" : "Loading plans…")
+                                     : (isExpired ? "Renew \(priceLabel)" : "Subscribe \(priceLabel)"))
                                     .font(.custom("Inter18pt-Medium", size: 16))
                                     .fontWeight(.semibold)
                                     .foregroundColor(.white)
@@ -267,8 +299,8 @@ struct PayView: View {
             CashfreePaymentScreen(
                 sessionId: pendingSessionId,
                 orderId: pendingOrderId,
-                totalAmount: isINRUser ? 99.0 : 1.99,
-                currencySymbol: isINRUser ? "₹" : "$"
+                totalAmount: selectedPlanInfo?["amount"] as? Double ?? 0,
+                currencySymbol: ""
             ) { success in
                 if success {
                     let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
@@ -277,7 +309,7 @@ struct PayView: View {
                         DispatchQueue.main.async {
                             isPaymentLoading = false
                             if verified {
-                                let expiry = expiryTimestamp > 0 ? expiryTimestamp : (Calendar.current.date(byAdding: .month, value: 3, to: Date()) ?? Date()).timeIntervalSince1970
+                                let expiry = expiryTimestamp
                                 UserDefaults.standard.set(expiry, forKey: "premiumExpiryTimestamp")
                                 UserDefaults.standard.set(true, forKey: "premiumUnlocked")
                                 UserDefaults.standard.set(pendingOrderId, forKey: "cashfreeOrderId")
@@ -298,6 +330,7 @@ struct PayView: View {
             mainvectorTintColor = getMainvectorTintColor(for: Constant.themeColor)
             checkPremiumStatus()       // immediate local display
             syncPremiumFromServer()    // update from server (works across devices)
+            loadPlans()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ThemeColorUpdated"))) { _ in
             themeColorHex = Constant.themeColor
@@ -352,7 +385,6 @@ struct PayView: View {
 
     private func startPayment() {
         let uid   = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let phone = UserDefaults.standard.string(forKey: Constant.PHONE_NUMBERKEY) ?? ""
         guard !uid.isEmpty else { paymentErrorMessage = "Not logged in."; return }
 
         isPaymentLoading = true
@@ -370,16 +402,86 @@ struct PayView: View {
             }
         }
 
-        if isINRUser {
-            ApiService.shared.createCashfreeOrder(
-                uid: uid, amount: 99.0, currency: "INR",
-                customerPhone: phone, completion: onResult)
-        } else {
-            let email = "\(uid)@enclosure.app"
-            ApiService.shared.createCashfreeIPGOrder(
-                uid: uid, amount: 1.99, currency: "USD",
-                customerPhone: phone, customerEmail: email, completion: onResult)
+        guard let plan = selectedPlanInfo?["id"] as? String else {
+            isPaymentLoading = false
+            loadPlans()
+            return
         }
+        ApiService.shared.createPremiumOrder(uid: uid, plan: plan) { ok, sessionId, orderId, cfEnv in
+            CashfreePaymentService.shared.useProduction = cfEnv.uppercased() == "PRODUCTION"
+            onResult(ok, sessionId, orderId)
+        }
+    }
+
+    private func loadPlans() {
+        let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        guard !uid.isEmpty else { return }
+        plansFailed = false
+        ApiService.shared.getPremiumPlans(uid: uid) { json in
+            DispatchQueue.main.async {
+                if let list = json?["plans"] as? [[String: Any]] {
+                    plans = list
+                    paymentErrorMessage = nil
+                } else {
+                    plans = []
+                    plansFailed = true
+                    paymentErrorMessage = "Could not load plans. Tap the button to try again."
+                }
+            }
+        }
+    }
+
+    /// One big premium card: theme gradient, price, per-month price, savings badge.
+    @ViewBuilder
+    private func planCard(_ p: [String: Any]) -> some View {
+        let id = p["id"] as? String ?? ""
+        let save = p["save"] as? String ?? ""
+        let perMonth = p["per_month"] as? String ?? ""
+        let badge = id == "y1" ? "BEST VALUE" : save.uppercased()
+        let sub = perMonth.isEmpty ? "Billed once for 1 month"
+            : (id == "y1" && !save.isEmpty ? "\(perMonth)  ·  \(save)" : perMonth)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text((p["label"] as? String ?? "").uppercased())
+                    .font(.custom("Inter18pt-Medium", size: 13))
+                    .fontWeight(.bold)
+                    .kerning(1)
+                    .foregroundColor(.white.opacity(0.9))
+                Spacer()
+                if !badge.isEmpty {
+                    Text(badge)
+                        .font(.custom("Inter18pt-Medium", size: 10))
+                        .fontWeight(.bold)
+                        .kerning(0.6)
+                        .foregroundColor(themeColor)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white))
+                }
+            }
+            Text(p["price"] as? String ?? "")
+                .font(.custom("Inter18pt-Medium", size: 38))
+                .fontWeight(.bold)
+                .foregroundColor(.white)
+                .padding(.top, 8)
+            Text(sub)
+                .font(.custom("Inter18pt-Medium", size: 13))
+                .foregroundColor(.white.opacity(0.85))
+            Spacer(minLength: 8)
+            Text("✓ Sleep Lock    ✓ Themes")
+                .font(.custom("Inter18pt-Medium", size: 12))
+                .fontWeight(.bold)
+                .foregroundColor(.white)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 20)
+                .fill(LinearGradient(colors: [themeColor, Color(hex: "#011224").opacity(0.55)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .background(RoundedRectangle(cornerRadius: 20).fill(themeColor))
+        )
     }
 
     // MARK: - Theme helper
