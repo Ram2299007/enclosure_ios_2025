@@ -2587,7 +2587,7 @@ struct ChattingScreen: View {
                 )
                 let sleepKey = UserDefaults.standard.string(forKey: Constant.sleepKey) ?? ""
                 guard sleepKey != Constant.sleepKey,
-                      !contact.fToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                      !contact.uid.isEmpty else { return }   // #20: push by uid (no tokens in the app)
                 // ✅ Pass real VoIP token so APNs push reaches iOS receiver instantly via CallKit
                 MessageUploadService.shared.sendVoiceCallNotification(
                     receiverToken: contact.fToken,
@@ -2641,7 +2641,7 @@ struct ChattingScreen: View {
                     )
                     let sleepKey = UserDefaults.standard.string(forKey: Constant.sleepKey) ?? ""
                     guard sleepKey != Constant.sleepKey,
-                          !contact.fToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                          !contact.uid.isEmpty else { return }   // #20: push by uid (no tokens in the app)
                     // ✅ Pass real VoIP token so APNs push reaches iOS receiver instantly via CallKit
                     MessageUploadService.shared.sendVideoCallNotification(
                         receiverToken: contact.fToken,

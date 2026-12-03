@@ -861,7 +861,8 @@ extension callView {
     ) {
         let sleepKey = UserDefaults.standard.string(forKey: Constant.sleepKey) ?? ""
         guard sleepKey != Constant.sleepKey else { return }
-        guard !receiverToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        // #20: the app gets no push tokens any more; the server pushes by the receiver's uid.
+        guard !receiverId.isEmpty || !receiverToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         
         MessageUploadService.shared.sendVoiceCallNotification(
             receiverToken: receiverToken,

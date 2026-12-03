@@ -1431,9 +1431,10 @@ struct MainActivityOld: View {
         fToken: String, voipToken: String, deviceType: String,
         mobileNo: String, isVideoCall: Bool
     ) {
-        guard !fToken.isEmpty else {
-            NSLog("⚠️ [MainActivityOld] initiateCallFromRecents: fToken still empty, cannot call")
-            Constant.showToast(message: "Unable to call — open the app first to sync contacts.")
+        // #20: an empty fToken is normal now (the server pushes by uid); only the uid is needed.
+        guard !friendId.isEmpty else {
+            NSLog("⚠️ [MainActivityOld] initiateCallFromRecents: friendId empty, cannot call")
+            Constant.showToast(message: "Unable to call — contact info unavailable.")
             return
         }
         
