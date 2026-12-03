@@ -127,16 +127,37 @@ enum ChatBackup {
     /// Writes a backup file (v2) to a new temporary URL; returns it with the new 64-digit recovery
     /// code to show the user once. The caller lets the user save the file. Blocking.
     static func create(password: String, includeMedia: Bool) throws -> (URL, Result, String) {
-        guard password.count >= minPassword else { throw Failure.io("Password too short") }
-        let backupKey = random(32)
-        let code = newRecoveryCode()
-        let headerObj: [String: Any] = ["v": 2, "slots": [try slot(kind: "password", secret: password, backupKey: backupKey),
-                                                         try slot(kind: "code", secret: code, backupKey: backupKey)]]
-        let key = backupKey
+        let (backupKey, headerObj, code) = try newKey(password: password)
         let stamp = DateFormatter()
         stamp.dateFormat = "yyyy-MM-dd"
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("Enclosure-backup-\(stamp.string(from: Date())).encbak")
+        let r = try create(key: backupKey, header: headerObj, includeMedia: includeMedia, to: url)
+        return (url, r, code)
+    }
+
+    /// A new backup key with its v2 header (password slot + recovery-code slot) and the new code.
+    static func newKey(password: String) throws -> (Data, [String: Any], String) {
+        guard password.count >= minPassword else { throw Failure.io("Password too short") }
+        let backupKey = random(32)
+        let code = newRecoveryCode()
+        let header: [String: Any] = ["v": 2, "slots": [try slot(kind: "password", secret: password, backupKey: backupKey),
+                                                      try slot(kind: "code", secret: code, backupKey: backupKey)]]
+        return (backupKey, header, code)
+    }
+
+    /// Replaces one slot ("password" or "code") of a v2 header; the backup key stays the same.
+    static func replaceSlot(_ header: [String: Any], kind: String, secret: String, backupKey: Data) throws -> [String: Any] {
+        var slots = (header["slots"] as? [[String: Any]] ?? []).filter { $0["kind"] as? String != kind }
+        slots.append(try slot(kind: kind, secret: secret, backupKey: backupKey))
+        return ["v": 2, "slots": slots]
+    }
+
+    /// Writes a backup encrypted with an existing key + header (automatic backups reuse them). Blocking.
+    @discardableResult
+    static func create(key backupKey: Data, header headerObj: [String: Any], includeMedia: Bool,
+                       includeVideos: Bool = true, to url: URL) throws -> Result {
+        let key = backupKey
         try? FileManager.default.removeItem(at: url)
         guard FileManager.default.createFile(atPath: url.path, contents: nil),
               let fh = try? FileHandle(forWritingTo: url) else { throw Failure.io("Can't create the file") }
@@ -165,7 +186,9 @@ enum ChatBackup {
             for case let f as URL in files {
                 guard (try? f.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
                 let p = f.standardizedFileURL.path
-                guard p.hasPrefix(rootPath), let data = try? Data(contentsOf: f, options: .mappedIfSafe) else { continue }
+                guard p.hasPrefix(rootPath) else { continue }
+                if !includeVideos && p.dropFirst(rootPath.count).hasPrefix("Videos/") { continue }
+                guard let data = try? Data(contentsOf: f, options: .mappedIfSafe) else { continue }
                 try zip.add(name: "media/" + String(p.dropFirst(rootPath.count)), data: data)
                 result.media += 1
             }
@@ -178,7 +201,7 @@ enum ChatBackup {
         try zip.add(name: "manifest.json", data: Data(manifest.utf8))
         try zip.finish()
         try enc.close()
-        return (url, result, code)
+        return result
     }
 
     // MARK: - Restore
@@ -189,7 +212,8 @@ enum ChatBackup {
     }
 
     /// Restores a backup file: adds missing messages and missing media. Blocking.
-    static func restore(from url: URL, password: String, write: Bool = true) throws -> Result {
+    static func restore(from url: URL, password: String, write: Bool = true,
+                        opened: ((Data, [String: Any]) -> Void)? = nil) throws -> Result {
         guard let fh = try? FileHandle(forReadingFrom: url) else { throw Failure.io("Can't read the file") }
         defer { try? fh.close() }
         guard fh.readData(ofLength: 8) == magic else { throw Failure.notABackup }
@@ -200,6 +224,7 @@ enum ChatBackup {
             throw Failure.notABackup
         }
         let key = try resolveKey(header, secret: password)   // v1 or v2 (password or recovery code)
+        let keyData = key.withUnsafeBytes { Data($0) }
 
         // Decrypt to a temporary zip (Android writes data descriptors: the central directory has the sizes).
         let zipURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".zip")
@@ -228,6 +253,7 @@ enum ChatBackup {
             index += 1
         }
         try? out.close()
+        opened?(keyData, header)   // the whole file decrypted: the caller may keep the key for next backups
 
         var result = Result()
         let reader = try ZipReader(url: zipURL)

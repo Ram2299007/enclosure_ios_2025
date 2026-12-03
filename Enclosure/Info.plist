@@ -107,6 +107,11 @@
 		<string>voip</string>
 		<string>audio</string>
 		<string>remote-notification</string>
+		<string>processing</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.enclosure.icloudbackup</string>
 	</array>
 </dict>
 </plist>

@@ -27,6 +27,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         NSLog("🚨🚨🚨 [ENCLOSURE_APP] ========================================")
         NSLog("📤 [AppDelegate] didFinishLaunchingWithOptions CALLED")
         SessionGuard.check()   // #12: no login carried over from a backup of another device
+        ICloudBackup.registerBackgroundTask()   // #12 automatic iCloud backups (must be registered during launch)
+        ICloudBackup.schedule()
         #if DEBUG
         // #12 test hook (Debug only): `-backupTest <password> [-backupInspect <file in Documents>]`
         // makes a backup into Documents/backup_test.encbak and inspects a backup file; logs counts.
@@ -51,6 +53,21 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                 } catch {
                     NSLog("🧪 [BackupTest] FAILED: \(error)")
                 }
+            }
+        }
+        // #12 test hook (Debug only): `-openChatBackup 1` shows the Chat backup screen,
+        // `-openChatBackup restore` the after-login restore screen (for Simulator screenshots).
+        if let which = UserDefaults.standard.string(forKey: "openChatBackup"), !which.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+                var top = root
+                while let p = top?.presentedViewController { top = p }
+                let view: AnyView = which == "restore"
+                    ? AnyView(RestoreBackupView { top?.presentedViewController?.dismiss(animated: true) })
+                    : AnyView(NavigationStack { ChatBackupView() })
+                let host = UIHostingController(rootView: view)
+                host.modalPresentationStyle = .fullScreen
+                top?.present(host, animated: false)
             }
         }
         // #19 test hook (Debug builds only): `-groupCallTest <call room id> [-groupCallVideo 1]`
@@ -560,6 +577,9 @@ struct EnclosureApp: App {
                     NSLog("📤📤📤 [EnclosureApp] Scene phase changed to: \(String(describing: newPhase))")
                     print("📤 [EnclosureApp] Scene phase changed to: \(String(describing: newPhase))")
                     
+                    if newPhase == .background {
+                        ICloudBackup.schedule()   // #12: keep the next automatic backup queued
+                    }
                     if newPhase == .active {
                         NSLog("📤📤📤 [EnclosureApp] App became ACTIVE - checking for shared content...")
                         print("📤 [EnclosureApp] App became ACTIVE - checking for shared content...")

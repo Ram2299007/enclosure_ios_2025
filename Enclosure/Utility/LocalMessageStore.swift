@@ -199,6 +199,15 @@ final class LocalMessageStore {
 
     // MARK: - #12 backup
 
+    /// True when no message is stored yet (fresh install / new login).
+    func isEmpty() -> Bool {
+        return queue.sync {
+            var any = false
+            query("SELECT 1 FROM messages LIMIT 1", []) { _ in any = true }
+            return !any
+        }
+    }
+
     /// Every message row as stored (body is the JSON string), oldest first.
     func backupRows() -> [[String: Any]] {
         return queue.sync {

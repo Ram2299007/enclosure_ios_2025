@@ -5,6 +5,7 @@ struct MainActivityOld: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.scenePhase) var scenePhase
     @State private var searchText = ""
+    @State private var showRestoreBackup = false   // #12: offer the iCloud backup after login
     @State private var isSearchActive = false
     @FocusState private var isSearchFieldFocused: Bool
     @State private var isCallEnabled = true
@@ -1125,6 +1126,7 @@ struct MainActivityOld: View {
         .onAppear {
             showNetworkLoader = !networkMonitor.isConnected
             updateLogoBasedOnTheme()
+            if ICloudBackup.shouldOfferRestore() { showRestoreBackup = true }
             
             // Load saved toggle state from UserDefaults (matching Android onResume voiceRadioKey/videoRadioKey check)
             let voiceRadio = UserDefaults.standard.string(forKey: Constant.voiceRadioKey) ?? "turnedOn"
@@ -1173,6 +1175,9 @@ struct MainActivityOld: View {
                     print("🎨 [MainActivityOld] Name dialog dismissed - now showing theme change dialog")
                 }
             }
+        }
+        .fullScreenCover(isPresented: $showRestoreBackup) {
+            RestoreBackupView { showRestoreBackup = false }
         }
         .onReceive(networkMonitor.$isConnected) { isConnected in
             withAnimation(.easeInOut(duration: 0.2)) {
