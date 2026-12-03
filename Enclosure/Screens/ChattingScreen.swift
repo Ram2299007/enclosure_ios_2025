@@ -67,6 +67,7 @@ struct ChattingScreen: View {
     @State private var isPressed: Bool = false
     @State private var downArrowCount: Int = 0
     @State private var showDownArrowCount: Bool = false
+    @State private var lastShownMessageId: String? = nil   // newest message id we already handled (unseen counter)
     @State private var maxMessageLength: Int = 1000
     
     // Message list state
@@ -1335,7 +1336,21 @@ struct ChattingScreen: View {
                         return
                     }
                     
-                    // For new incoming messages after initial scroll
+                    // WhatsApp style: only a NEW last message counts (older pages are prepended), and it
+                    // is followed only when the user is at the bottom or sent it. Scrolled up, the user
+                    // stays where they are and the down button shows how many came in.
+                    let previousLastId = self.lastShownMessageId
+                    self.lastShownMessageId = lastMessage.id
+                    let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+                    let isNewAtEnd = previousLastId != nil && previousLastId != lastMessage.id
+                    if isNewAtEnd && self.hasPerformedInitialScroll && !self.isLastItemVisible && lastMessage.uid != myUid {
+                        let fresh = self.messages.reversed().prefix { $0.id != previousLastId }
+                            .filter { $0.uid != myUid }.count
+                        self.downArrowCount += max(1, fresh)
+                        self.showDownArrowCount = true
+                        self.showScrollDownButton = true
+                        return
+                    }
                     // Use async to avoid blocking main thread during scroll
                     DispatchQueue.main.async {
                         if self.hasScrolledToBottom && !self.isInitialScrollInProgress && self.hasPerformedInitialScroll {
@@ -1497,6 +1512,8 @@ struct ChattingScreen: View {
             
             // Scroll to the last message if available
             scrollToBottom(animated: allowAnimatedScroll)
+            downArrowCount = 0
+            showDownArrowCount = false
         }) {
             ZStack {
                 // Liquid glass background
@@ -1515,12 +1532,18 @@ struct ChattingScreen: View {
                         .frame(width: 22, height: 22)
                         .foregroundColor(Color(hex: Constant.themeColor)) // apply theme tint
 
-                    // Count text - hidden by default (visibility="gone")
-                    if showDownArrowCount {
-                        Text("\(downArrowCount)")
-                            .font(.custom("Inter18pt-Bold", size: 11))
-                            .foregroundColor(Color("blue"))
-                    }
+                }
+            }
+            // Unseen messages that came while scrolled up (WhatsApp style badge on top)
+            .overlay(alignment: .top) {
+                if showDownArrowCount && downArrowCount > 0 {
+                    Text(downArrowCount > 99 ? "99+" : "\(downArrowCount)")
+                        .font(.custom("Inter18pt-Bold", size: 11))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(Capsule().fill(Color(hex: Constant.themeColor)))
+                        .offset(y: -12)
                 }
             }
         }
@@ -3791,6 +3814,10 @@ struct ChattingScreen: View {
         if isLastMessage {
             // Update isLastItemVisible flag (matching Android)
             isLastItemVisible = isAppearing
+            if isAppearing && showDownArrowCount {
+                downArrowCount = 0
+                showDownArrowCount = false
+            }
             
             // Update down button visibility (matching Android)
             // Hide when last item is visible, show when not visible
