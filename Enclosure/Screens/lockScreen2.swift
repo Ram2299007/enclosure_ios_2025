@@ -162,7 +162,7 @@ struct LockScreen2View: View {
                     .navigationBarHidden(true)
                     .background(NavigationGestureEnabler())
                     .background(
-                        NavigationLink(destination: MainActivityOld(), isActive: $shouldNavigateToMain) {
+                        NavigationLink(destination: AfterLoginView(), isActive: $shouldNavigateToMain) {   // #12: "Restore your chats" first on an empty phone
                             EmptyView()
                 }
                         .hidden()

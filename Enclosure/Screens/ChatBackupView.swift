@@ -17,10 +17,8 @@ struct ChatBackupView: View {
     @State private var cloudInfo: ICloudBackup.Info?
 
     @State private var passwordMode: PasswordMode?
-    @State private var password1 = ""
-    @State private var password2 = ""
     @State private var recoveryCode: RecoveryCode?
-    @State private var codeSaved = false
+    @State private var showFrequency = false
     @State private var afterCode: (() -> Void)?
     @State private var askNewCode = false
 
@@ -71,17 +69,7 @@ struct ChatBackupView: View {
 
                 divider
                 section("iCloud settings")
-                Menu {
-                    ForEach(ICloudBackup.Frequency.allCases) { f in
-                        Button(f.title) {
-                            frequency = f
-                            ICloudBackup.frequency = f
-                            if f != .manual && !hasKey { passwordMode = .create }
-                        }
-                    }
-                } label: {
-                    rowLabel(title: "Back up to iCloud", subtitle: frequency.title)
-                }
+                row(title: "Back up to iCloud", subtitle: frequency.title) { showFrequency = true }
                 Toggle(isOn: $includeVideos) {
                     Text("Include videos").font(.system(size: 15)).foregroundColor(Color("TextColor"))
                 }
@@ -104,11 +92,31 @@ struct ChatBackupView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { refreshLast() }
         .sheet(item: $passwordMode) { mode in passwordSheet(mode) }
+        .sheet(isPresented: $showFrequency) {
+            BackupFrequencySheet(current: frequency) { f in
+                frequency = f
+                ICloudBackup.frequency = f
+                if f != .manual && !hasKey {
+                    // after this sheet has gone
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { passwordMode = .create }
+                }
+            }
+        }
         .sheet(item: $recoveryCode, onDismiss: {
             let next = afterCode
             afterCode = nil
             next?()
-        }) { rc in codeSheet(rc.digits) }
+        }) { rc in RecoveryCodeSheet(code: rc.digits) { } }
+        .sheet(isPresented: $askRestorePassword) {
+            EnterBackupPasswordSheet(title: "Unlock your backup",
+                                     subtitle: "Enter the password you chose when you made this backup.",
+                                     button: "Restore") { pw in restorePassword = pw; runFileRestore() }
+        }
+        .sheet(isPresented: $askCloudRestore) {
+            EnterBackupPasswordSheet(title: "Unlock your backup",
+                                     subtitle: cloudInfo.map { "Backup from \(Self.describe($0.date)), \(Self.size($0.size)). Enter the password you chose when you turned on backup." } ?? "Enter the password you chose when you turned on backup.",
+                                     button: "Restore") { pw in restorePassword = pw; runCloudRestore() }
+        }
         .sheet(item: $exportURL) { url in
             ExportPicker(url: url) { saved in
                 setStatus(saved ? "Backup file saved." : "Not saved.", saved ? .done : .problem)
@@ -117,18 +125,6 @@ struct ChatBackupView: View {
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data, .item]) { result in
             if case .success(let url) = result { restoreURL = url; restorePassword = ""; askRestorePassword = true }
-        }
-        .alert("Enter the backup password", isPresented: $askRestorePassword) {
-            SecureField("Password or 64-digit recovery code", text: $restorePassword)
-            Button("Restore") { runFileRestore() }
-            Button("Cancel", role: .cancel) { }
-        }
-        .alert("Restore from iCloud", isPresented: $askCloudRestore) {
-            SecureField("Password or 64-digit recovery code", text: $restorePassword)
-            Button("Restore") { runCloudRestore() }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text(cloudInfo.map { "Backup from \(Self.describe($0.date)), \(Self.size($0.size)). Enter its password or your 64-digit recovery code." } ?? "")
         }
         .alert("Create a new recovery code?", isPresented: $askNewCode) {
             Button("Create") { makeNewCode() }
@@ -287,7 +283,6 @@ struct ChatBackupView: View {
     }
 
     private func showCode(_ code: String, then: @escaping () -> Void) {
-        codeSaved = false
         afterCode = then
         recoveryCode = RecoveryCode(digits: code)
     }
@@ -366,75 +361,16 @@ struct ChatBackupView: View {
     // MARK: - Sheets
 
     private func passwordSheet(_ mode: PasswordMode) -> some View {
-        NavigationStack {
-            Form {
-                Section {
-                    SecureField("Password (at least \(ChatBackup.minPassword) characters)", text: $password1)
-                    SecureField("Password again", text: $password2)
-                    if !password2.isEmpty && password1 != password2 {
-                        Text("Passwords don't match").foregroundColor(.red).font(.footnote)
-                    }
-                } footer: {
-                    Text(mode == .export
-                         ? "This file is end-to-end encrypted with this password. If you forget it, the file can't be restored."
-                         : "Your backup is end-to-end encrypted with this password. You'll need it to restore. If you forget it, the backup can't be restored.")
-                }
-            }
-            .navigationTitle(mode == .change ? "Change backup password" : mode == .export ? "Password for this file" : "Create a backup password")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { closePasswordSheet() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Continue") {
-                        let pw = password1
-                        closePasswordSheet()
-                        passwordDone(mode, pw)
-                    }
-                    .disabled(password1.count < ChatBackup.minPassword || password1 != password2)
-                }
-            }
+        CreateBackupPasswordSheet(
+            title: mode == .change ? "Change backup password" : mode == .export ? "Lock this backup file" : "Create a backup password",
+            subtitle: mode == .export
+                ? "Choose a password for the file. You'll need it to restore from this file."
+                : "Your backup is locked with this password. You'll need it to restore your chats.",
+            button: mode == .change ? "Change password" : mode == .export ? "Continue" : "Create password"
+        ) { pw in
+            // let this sheet go before the next one (recovery code) comes up
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { passwordDone(mode, pw) }
         }
-        .presentationDetents([.medium])
-    }
-
-    private func closePasswordSheet() {
-        passwordMode = nil
-        password1 = ""
-        password2 = ""
-    }
-
-    /// The 64-digit recovery code, shown once: it opens the backup if the password is forgotten.
-    private func codeSheet(_ code: String) -> some View {
-        let groups = stride(from: 0, to: code.count, by: 4).map { i -> String in
-            let a = code.index(code.startIndex, offsetBy: i)
-            return String(code[a..<code.index(a, offsetBy: 4)])
-        }
-        let lines = stride(from: 0, to: groups.count, by: 4).map { groups[$0..<min($0 + 4, groups.count)].joined(separator: "  ") }
-        return NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("If you forget your backup password, this code restores your backup. Write it down or keep it in a password manager. Enclosure can't recover it for you.")
-                        .font(.system(size: 14))
-                    Text(lines.joined(separator: "\n"))
-                        .font(.system(size: 17, design: .monospaced))
-                        .frame(maxWidth: .infinity)
-                        .textSelection(.enabled)
-                    Button("Copy") { UIPasteboard.general.string = code }
-                        .frame(maxWidth: .infinity)
-                    Toggle("I saved my 64-digit recovery code", isOn: $codeSaved)
-                        .font(.system(size: 14))
-                }
-                .padding(20)
-            }
-            .navigationTitle("Your 64-digit recovery code")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { recoveryCode = nil }.disabled(!codeSaved)
-                }
-            }
-        }
-        .interactiveDismissDisabled(true)
     }
 }
 
