@@ -157,11 +157,12 @@ struct MainActivityOld: View {
         isMainContentVisible ? 1 : 0
     }
 
+    /// Arrow at a fixed distance from the header top (Android: downArrow, 56dp top margin), so it
+    /// stays still while the header opens or closes. It used to sit between two Spacers and slide
+    /// up and down with the header height.
     @ViewBuilder
     private var collapseButton: some View {
-        VStack {
-            Spacer()
-
+        VStack(spacing: 0) {
             HStack {
                 Spacer()
                 Button(action: {
@@ -213,11 +214,10 @@ struct MainActivityOld: View {
                 }
                 .buttonStyle(CircularRippleStyle())
                 .padding(.trailing, 16)
-                .padding(.top, 40)
             }
-
-            Spacer()
-        }.padding(.top, 0)
+        }
+        .padding(.top, 55)
+        .padding(.bottom, 15)
     }
 
    
