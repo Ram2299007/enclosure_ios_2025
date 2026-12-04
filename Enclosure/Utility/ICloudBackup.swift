@@ -18,10 +18,13 @@ enum ICloudBackup {
     static let taskId = "com.enclosure.icloudbackup"
 
     enum Frequency: Int, CaseIterable, Identifiable {
-        case manual = 0, daily = 1, weekly = 2, monthly = 3
+        case manual = 0, daily = 1, weekly = 2, monthly = 3, never = 4
         var id: Int { rawValue }
+        /// Automatic backups off (Never or by hand only).
+        var isAutomatic: Bool { self != .manual && self != .never }
         var title: String {
             switch self {
+            case .never: return "Never"
             case .manual: return "Only when I tap \"Back up\""
             case .daily: return "Daily"
             case .weekly: return "Weekly"
@@ -30,7 +33,7 @@ enum ICloudBackup {
         }
         var period: TimeInterval {
             switch self {
-            case .manual: return .infinity
+            case .manual, .never: return .infinity
             case .daily: return 86_400
             case .weekly: return 7 * 86_400
             case .monthly: return 30 * 86_400
@@ -61,7 +64,8 @@ enum ICloudBackup {
     private static let kLastMedia = "ENCBAK_last_media", kRestoreDone = "ENCBAK_restore_done_"
 
     static var frequency: Frequency {
-        get { Frequency(rawValue: d.integer(forKey: kFreq)) ?? .manual }
+        // Default Never, like Android (DriveBackup.FREQ_NEVER) until the first backup.
+        get { d.object(forKey: kFreq) == nil ? .never : (Frequency(rawValue: d.integer(forKey: kFreq)) ?? .never) }
         set { d.set(newValue.rawValue, forKey: kFreq); schedule() }
     }
     static var includeVideos: Bool {
@@ -182,6 +186,7 @@ enum ICloudBackup {
         d.set(Double(size), forKey: kLastSize)
         d.set(r.messages, forKey: kLastMsgs)
         d.set(r.media, forKey: kLastMedia)
+        if frequency == .never { d.set(Frequency.manual.rawValue, forKey: kFreq) }   // backed up once: by hand from now (Android same)
         schedule()
         return r
     }
@@ -278,7 +283,9 @@ enum ICloudBackup {
             }
         }
         if let e = coordError { throw ChatBackup.Failure.io(e.localizedDescription) }
-        return try result.get()
+        let r = try result.get()
+        if frequency == .never { frequency = .daily }   // like WhatsApp after a restore (Android same)
+        return r
     }
 
     // MARK: - After login (like Android RestoreBackupActivity.maybeShow)
@@ -306,7 +313,7 @@ enum ICloudBackup {
 
     static func schedule() {
         let f = frequency
-        guard f != .manual, hasKey else {
+        guard f.isAutomatic, hasKey else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskId)
             return
         }
@@ -320,7 +327,7 @@ enum ICloudBackup {
 
     static var isDue: Bool {
         let f = frequency
-        guard f != .manual, hasKey, !uid.isEmpty else { return false }
+        guard f.isAutomatic, hasKey, !uid.isEmpty else { return false }
         return Date().timeIntervalSince(lastBackupAt ?? .distantPast) >= f.period
     }
 

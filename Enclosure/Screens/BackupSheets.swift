@@ -93,10 +93,11 @@ struct BackupFrequencySheet: View {
         case .weekly: return "Once a week"
         case .monthly: return "Once a month"
         case .manual: return "Back up by hand from this screen"
+        case .never: return "Your chats are not backed up"
         }
     }
 
-    private var order: [ICloudBackup.Frequency] { [.daily, .weekly, .monthly, .manual] }
+    private var order: [ICloudBackup.Frequency] { [.never, .daily, .weekly, .monthly, .manual] }
 
     var body: some View {
         ScrollView {

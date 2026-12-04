@@ -96,7 +96,7 @@ struct ChatBackupView: View {
             BackupFrequencySheet(current: frequency) { f in
                 frequency = f
                 ICloudBackup.frequency = f
-                if f != .manual && !hasKey {
+                if f.isAutomatic && !hasKey {
                     // after this sheet has gone
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { passwordMode = .create }
                 }
