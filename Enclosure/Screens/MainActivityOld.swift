@@ -27,6 +27,7 @@ struct MainActivityOld: View {
     @State private var heightAnimIsCollapse = false
     @State private var opacity = 0.1
     @State private var viewValue = Constant.chatView
+    @State private var contentReveal: Double = 1
     @StateObject private var networkMonitor = NetworkMonitor.shared
     @State private var showNetworkLoader = false
     
@@ -165,6 +166,11 @@ struct MainActivityOld: View {
                 Spacer()
                 Button(action: {
                     let wasExpanded = isVStackVisible
+                    // Start from where the header is on screen right now (mid-animation too), so a
+                    // quick open -> close reverses smoothly instead of jumping (the stored height
+                    // and opacity only update when an animation ends).
+                    let nowHeight = effectiveHeaderHeight
+                    let nowOpacity = effectiveHeaderOpacity
                     let expandedHeight: CGFloat = 400
                     let collapsedHeight: CGFloat = 128
 
@@ -174,21 +180,24 @@ struct MainActivityOld: View {
                         isTopHeaderVisible = true
                         selected = .call
                         viewValue = Constant.callView
-                        heightAnimFrom = currentBackgroundSizeHeight
+                        heightAnimFrom = nowHeight
                         heightAnimTo = expandedHeight
-                        heightAnimFromOpacity = opacity
+                        heightAnimFromOpacity = nowOpacity
                         heightAnimToOpacity = 1
                         heightAnimIsCollapse = false
                         heightAnimStartTime = Date()
                     } else {
+                        // Collapse: the menu stays while the header closes over it and fades out
+                        // (it used to vanish at once).
+                        let fromOpacity = nowOpacity
                         currentBackgroundImage = "bg"
                         isVStackVisible = false
                         viewValue = Constant.chatView
                         isTopHeaderVisible = false
                         opacity = 0
-                        heightAnimFrom = currentBackgroundSizeHeight
+                        heightAnimFrom = nowHeight
                         heightAnimTo = collapsedHeight
-                        heightAnimFromOpacity = 0
+                        heightAnimFromOpacity = fromOpacity
                         heightAnimToOpacity = 0
                         heightAnimIsCollapse = true
                         heightAnimStartTime = Date()
@@ -212,9 +221,28 @@ struct MainActivityOld: View {
     }
 
    
+    /// Menu rows (Audio call ... You) follow the header: opening, they come in one after another
+    /// from the top; closing, the bottom row goes first. Driven by the header's own progress, so a
+    /// quick open -> close just reverses from where it is, with no blink (Android: animateMenuRows).
+    private func menuRowReveal(_ i: Int) -> Double {
+        let v = (effectiveHeaderOpacity - Double(i) * 0.1) / 0.6
+        return min(1, max(0, v))
+    }
+
+    /// The list under the header (chats, calls, ...) fades and rises in when it changes
+    /// instead of popping in (Android: showContent).
+    private func revealContent() {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { contentReveal = 0 }
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.26)) { contentReveal = 1 }
+        }
+    }
+
     @ViewBuilder
     private var expandedHeaderContent: some View {
-        if isVStackVisible {
+        if isVStackVisible || (heightAnimIsCollapse && heightAnimProgress != nil) {
             VStack {
                 // #1
                 HStack(alignment: .center) {
@@ -267,6 +295,7 @@ struct MainActivityOld: View {
                     }
                 }
                 .padding(.top, 5)
+                .opacity(menuRowReveal(0)).offset(y: -10 * (1 - menuRowReveal(0)))
 
                 // #2
                 HStack(alignment: .center) {
@@ -332,6 +361,7 @@ struct MainActivityOld: View {
                     }
                 }
                 .padding(.top, 5)
+                .opacity(menuRowReveal(1)).offset(y: -10 * (1 - menuRowReveal(1)))
 
                 // #3
                 HStack(alignment: .center) {
@@ -366,6 +396,7 @@ struct MainActivityOld: View {
                     }
                 }
                 .padding(.top, 5)
+                .opacity(menuRowReveal(2)).offset(y: -10 * (1 - menuRowReveal(2)))
 
                 // #4
                 HStack(alignment: .center) {
@@ -400,6 +431,7 @@ struct MainActivityOld: View {
                     }
                 }
                 .padding(.top, 5)
+                .opacity(menuRowReveal(3)).offset(y: -10 * (1 - menuRowReveal(3)))
 
                 // #5
                 HStack(alignment: .center) {
@@ -434,9 +466,9 @@ struct MainActivityOld: View {
                     }
                 }
                 .padding(.top, 5)
+                .opacity(menuRowReveal(4)).offset(y: -10 * (1 - menuRowReveal(4)))
             }
             .padding(.top, 13)
-            .opacity(isVStackVisible ? effectiveHeaderOpacity : effectiveHeaderOpacity)
             .transition(.identity)
         }
     }
@@ -761,21 +793,11 @@ struct MainActivityOld: View {
                     // main container — ZStack so background and content share same clip (inner stays inside bg/mainvector)
                     ZStack(alignment: .top) {
                         // 1) Background fills entire header so content never spills outside
-                        Group {
-                            if currentBackgroundImage == "mainvector" {
-                                Image("mainvector")
-                                    .renderingMode(.template)
-                                    .resizable()
-                                    .foregroundColor(backgroundTintColor)
-                            } else {
-                                Image("bg")
-                                    .renderingMode(.template)
-                                    .resizable()
-                                    .foregroundColor(backgroundTintColor)
-                            }
-                        }
-                        .animation(nil, value: currentBackgroundImage)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // One shape for open and closed: the wave keeps its size, only the flat
+                        // part below grows or shrinks (no more stretched "bg" while collapsing).
+                        HeaderCurveShape(waveHeight: 128)
+                            .fill(backgroundTintColor)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                         // 2) Content on top — top padding so upper area isn’t cut when expanded
                         VStack(spacing: 0) {
@@ -792,7 +814,9 @@ struct MainActivityOld: View {
                     .padding(.top, 2)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: effectiveHeaderHeight)
+                    // .top: while the header is shorter than its menu (opening / closing) keep the
+                    // wave and the arrow pinned at the top; centred, everything slid up and the wave vanished.
+                    .frame(height: effectiveHeaderHeight, alignment: .top)
                     .drawingGroup()
                     .clipped()
                     
@@ -875,6 +899,9 @@ struct MainActivityOld: View {
                         )
                     }
                 }
+                .opacity(contentReveal)
+                .offset(y: 12 * (1 - contentReveal))
+                .onChange(of: viewValue) { _ in revealContent() }
 
                 if showNetworkLoader && !isMainContentVisible {
                     NetworkLoaderBar()
@@ -2950,3 +2977,27 @@ struct NetworkLoaderBar: View {
 
 
 
+
+
+/// Home header background (Android: HeaderCurveDrawable). The wave from "bg" (360 x 104) is drawn
+/// at a fixed height whatever the header's height is, with plain fill below it, so opening and
+/// closing the header is one smooth motion. Below `waveHeight` the wave is squeezed to fit.
+struct HeaderCurveShape: Shape {
+    var waveHeight: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let h = min(waveHeight, rect.height)
+        let sx = rect.width / 360, sy = h / 104
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
+        // one outline: right edge down to the bottom, the wave along the top, left edge down
+        var path = Path()
+        path.move(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: p(360, 0))
+        path.addCurve(to: p(234.8, 40.88), control1: p(323.66, 26.56), control2: p(279.81, 40.88))
+        path.addLine(to: p(147.35, 40.88))
+        path.addCurve(to: p(0, 104), control1: p(91.67, 40.88), control2: p(38.42, 63.69))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
