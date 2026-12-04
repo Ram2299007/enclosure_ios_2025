@@ -29,6 +29,8 @@ struct Constant{
     static let youView = "youView"
     static let profilePic = "profilePic"
     static let full_name = "full_name"
+    static let GENDER_KEY = "gender"   // "male" | "female"
+    static let AGE_KEY = "age"         // "1"..."120"
     static let ThemeColorKey = "ThemeColorKey"
     static let DEVICE_TYPE_KEY = "DEVICE_TYPE_KEY"
     

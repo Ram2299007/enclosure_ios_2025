@@ -112,7 +112,14 @@ final class NotificationService: UNNotificationServiceExtension {
         let payloadSenderName = (userInfo["user_nameKey"] as? String)
             ?? (userInfo["name"] as? String)
             ?? "Unknown"
-        let message = userInfo["msgKey"] as? String ?? ""
+        // #18c-2: chat pushes carry their content end-to-end encrypted ("e2e"); the alert
+        // text is a generic "New message" until it is opened here.
+        var message = userInfo["msgKey"] as? String ?? ""
+        if let opened = E2EPushOpen.open(userInfo) {
+            bestAttemptContent.userInfo = opened
+            message = opened["msgKey"] as? String ?? message
+            bestAttemptContent.body = opened["body"] as? String ?? message
+        }
 
         // Resolve sender name from locally saved contacts (App Group shared storage)
         // Shows name the user saved in their contacts, not the sender's profile name

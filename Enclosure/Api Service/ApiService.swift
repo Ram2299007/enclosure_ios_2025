@@ -18,7 +18,7 @@ class ApiService {
             "Content-Type": "multipart/form-data"
         ]
 
-        AF.upload(
+        EnclosureAF.upload(
             multipartFormData: { multipartFormData in
                 if let fileURL = fileURL, let fileName = fileName {
                     multipartFormData.append(fileURL, withName: "cjson", fileName: fileName, mimeType: "application/json")
@@ -63,7 +63,7 @@ class ApiService {
         let url = Constant.baseURL + "PageController/contact_file_save"
         let parameters: [String: String] = ["file_name": fileName]
 
-        AF.request(url, method: .get, parameters: parameters)
+        EnclosureAF.request(url, method: .get, parameters: parameters)
             .validate()
             .responseJSON { response in
                 switch response.result {
@@ -93,7 +93,7 @@ class ApiService {
         ]
 
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate(statusCode: 200..<500)
             .responseJSON { response in
 
@@ -206,7 +206,7 @@ class ApiService {
 
         ]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
 
@@ -259,7 +259,7 @@ class ApiService {
         ]
 
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
 
@@ -313,7 +313,7 @@ class ApiService {
         ]
 
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
 
@@ -359,7 +359,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid]
         
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 let statusCode = response.response?.statusCode ?? 0
@@ -455,7 +455,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid, "friend_id": friendId]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 
@@ -536,7 +536,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid, "friend_id": friendId]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 
@@ -573,7 +573,7 @@ class ApiService {
         ]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 
@@ -598,7 +598,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid, "f_id": friendId, "call_type": callType]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 
@@ -631,7 +631,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid, "call_type": callType]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 
@@ -663,7 +663,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid, "call_type": callType]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 
@@ -695,7 +695,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid, "f_id": friendId, "call_type": callType]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 
@@ -728,7 +728,7 @@ class ApiService {
         let parameters: [String: Any] = ["group_id": groupId]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 
@@ -762,7 +762,7 @@ class ApiService {
         let url = Constant.baseURL+"get_profile"
         let parameters: [String: Any] = ["uid": uid]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -787,7 +787,7 @@ class ApiService {
     static func update_profile(data: [String: Any], completion: @escaping (Bool, String) -> Void) {
         let url = Constant.baseURL+"update_profile"
         
-        AF.request(url, method: .post, parameters: data, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: data, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -819,7 +819,7 @@ class ApiService {
         let url = Constant.baseURL+"get_profile"
         let parameters: [String: Any] = ["uid": uid]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -845,7 +845,7 @@ class ApiService {
         let url = Constant.baseURL + "get_group_list"
         let parameters: [String: Any] = ["uid": uid]
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -872,7 +872,7 @@ class ApiService {
     static func create_group_for_chatting(uid: String, groupName: String, invitedFriendList: String, groupIcon: URL?, completion: @escaping (Bool, String) -> Void) {
         let url = Constant.baseURL + "create_group_for_chatting"
         
-        AF.upload(
+        EnclosureAF.upload(
             multipartFormData: { multipartFormData in
                 multipartFormData.append(Data(uid.utf8), withName: "uid")
                 multipartFormData.append(Data(groupName.utf8), withName: "group_name")
@@ -921,7 +921,7 @@ class ApiService {
         let url = Constant.baseURL+"get_user_profile_images"
         let parameters: [String: Any] = ["uid": uid]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -948,7 +948,7 @@ class ApiService {
         let url = Constant.baseURL+"get_user_profile_images"
         let parameters: [String: Any] = ["uid": uid]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -973,13 +973,22 @@ class ApiService {
 
 
 
-    static func profile_update(uid: String, full_name: String, caption: String, photo: Data?, completion: @escaping (Bool, String) -> Void) {
+    /// - Parameters:
+    ///   - gender: "male" | "female" (nil = don't send)
+    ///   - age: age in years, "1"..."120" (nil = don't send)
+    static func profile_update(uid: String, full_name: String, caption: String, gender: String? = nil, age: String? = nil, photo: Data?, completion: @escaping (Bool, String) -> Void) {
         let url = Constant.baseURL + "profile_update"
 
-        AF.upload(multipartFormData: { formData in
+        EnclosureAF.upload(multipartFormData: { formData in
             formData.append(Data(uid.utf8), withName: "uid")
             formData.append(Data(full_name.utf8), withName: "full_name")
             formData.append(Data(caption.utf8), withName: "caption")
+            if let gender = gender, !gender.isEmpty {
+                formData.append(Data(gender.utf8), withName: "gender")
+            }
+            if let age = age, !age.isEmpty {
+                formData.append(Data(age.utf8), withName: "age")
+            }
 
             // Attach image if provided
             if let imageData = photo {
@@ -1008,7 +1017,7 @@ class ApiService {
         let url = Constant.baseURL+"get_profile"
         let parameters: [String: Any] = ["uid": uid]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -1035,7 +1044,7 @@ class ApiService {
     static func upload_user_profile_images(uid: String, photo: Data?, completion: @escaping (Bool, String) -> Void) {
         let url = Constant.baseURL + "upload_user_profile_images"
 
-        AF.upload(multipartFormData: { formData in
+        EnclosureAF.upload(multipartFormData: { formData in
             formData.append(Data(uid.utf8), withName: "uid")
             // Attach image if provided
             if let imageData = photo {
@@ -1065,7 +1074,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 let statusCode = response.response?.statusCode ?? 0
@@ -1098,7 +1107,7 @@ class ApiService {
         ]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -1121,7 +1130,7 @@ class ApiService {
         let url = Constant.baseURL+"delete_user_profile_image"
         let parameters: [String: Any] = ["uid": uid]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -1151,7 +1160,7 @@ class ApiService {
         let url = Constant.baseURL+"delete_user_single_status_image"
         let parameters: [String: Any] = ["uid": uid,"id": id]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -1182,7 +1191,7 @@ class ApiService {
         let url = Constant.baseURL+"get_user_active_chat_list"
         let parameters: [String: Any] = ["uid": uid]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 let statusCode = response.response?.statusCode ?? 0
@@ -1230,7 +1239,7 @@ class ApiService {
         let url = Constant.baseURL+"get_message_limit_for_all_users"
         let parameters: [String: Any] = ["uid": uid]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -1256,7 +1265,7 @@ class ApiService {
         let url = Constant.baseURL+"set_message_limit_for_all_users"
         let parameters: [String: Any] = ["uid": uid, "msg_limit": msg_limit]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -1294,7 +1303,7 @@ class ApiService {
         ]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 switch response.result {
@@ -1329,7 +1338,7 @@ class ApiService {
         ]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 switch response.result {
@@ -1361,7 +1370,7 @@ class ApiService {
         ]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseJSON { response in
                 switch response.result {
@@ -1391,7 +1400,7 @@ class ApiService {
         let url = Constant.baseURL + "get_blocked_users"
         let parameters: [String: Any] = ["uid": uid]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .responseJSON { response in
                 if let json = try? response.result.get() as? [String: Any],
                    let count = json["block_count"] as? Int {
@@ -1408,7 +1417,7 @@ class ApiService {
         let url = Constant.baseURL + "get_blocked_users"
         let parameters: [String: Any] = ["uid": uid]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .responseJSON { response in
                 guard let json = try? response.result.get() as? [String: Any],
                       let array = json["blocked_users"] as? [[String: Any]] else {
@@ -1429,7 +1438,7 @@ class ApiService {
         let url = Constant.baseURL+"set_message_limit_for_user_chat"
         let parameters: [String: Any] = ["uid": uid, "friend_id": friend_id, "msg_limit": msg_limit]
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -1465,7 +1474,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate(statusCode: 200..<500)
             .responseData { response in
                 
@@ -1538,7 +1547,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate(statusCode: 200..<500)
             .responseData { response in
                 
@@ -1613,7 +1622,7 @@ class ApiService {
         ]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate(statusCode: 200..<500)
             .responseData { response in
                 
@@ -1690,7 +1699,7 @@ class ApiService {
         ]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate(statusCode: 200..<500)
             .responseData { response in
                 
@@ -1785,7 +1794,7 @@ class ApiService {
         ]
 
 
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
             .responseData { response in
                 switch response.result {
@@ -1816,7 +1825,7 @@ class ApiService {
         let parameters: [String: Any] = ["uid": uid]
         
         
-        AF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
+        EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate(statusCode: 200..<500)
             .responseData { response in
                 
@@ -1903,7 +1912,7 @@ class ApiService {
         
         
         // Use multipart form data (matching Android MultipartBody.FORM)
-        AF.upload(
+        EnclosureAF.upload(
             multipartFormData: { multipartFormData in
                 multipartFormData.append(Data(uid.utf8), withName: "uid")
                 multipartFormData.append(Data(oldPhoneNumber.utf8), withName: "mobile_no_old")
@@ -2010,7 +2019,7 @@ class ApiService {
         let endpoint = Constant.baseURL + "send_otp_common"
         
         
-        AF.request(
+        EnclosureAF.request(
             endpoint,
             method: .post,
             parameters: ["mobile_no": mobileNo],
@@ -2066,7 +2075,7 @@ class ApiService {
         let endpoint = Constant.baseURL + "verify_otp_common"
         
         
-        AF.upload(
+        EnclosureAF.upload(
             multipartFormData: { multipartFormData in
                 multipartFormData.append(Data(uid.utf8), withName: "uid")
                 multipartFormData.append(Data(otp.utf8), withName: "otp")
@@ -2132,7 +2141,7 @@ class ApiService {
         let endpoint = Constant.baseURL + "delete_my_account"
         
         
-        AF.upload(
+        EnclosureAF.upload(
             multipartFormData: { multipartFormData in
                 multipartFormData.append(Data(uid.utf8), withName: "uid")
             },
@@ -2234,7 +2243,7 @@ class ApiService {
 
         let endpoint = Constant.baseURL + "index.php/Api_Controller/create_story"
 
-        AF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 guard let json = self?.parseStoryResponse(response.data) else {
                     completion(false, "Server error"); return
@@ -2266,7 +2275,7 @@ class ApiService {
                     contentMode: .default,
                     options: opts
                 ) { image, _ in
-                    if let image = image, let data = image.jpegData(compressionQuality: 0.85) {
+                    if let image = image, let data = image.scaledForUpload().jpegData(compressionQuality: 0.85) {
                         mediaItems[i] = (data, "image/jpeg", "story_\(i).jpg")
                     }
                     group.leave()
@@ -2285,7 +2294,7 @@ class ApiService {
                     contentMode: .aspectFill,
                     options: thumbOpts
                 ) { image, _ in
-                    if let image = image, let data = image.jpegData(compressionQuality: 0.80) {
+                    if let image = image, let data = image.scaledForUpload().jpegData(compressionQuality: 0.80) {
                         thumbnailItems[i] = (data, "image/jpeg", "story_thumb_\(i).jpg")
                     }
                     inner.leave()
@@ -2338,7 +2347,7 @@ class ApiService {
 
             let endpoint = Constant.baseURL + "index.php/Api_Controller/create_story"
 
-            AF.upload(multipartFormData: { form in
+            EnclosureAF.upload(multipartFormData: { form in
                 form.append(Data(uid.utf8), withName: "uid")
                 form.append(Data("media".utf8), withName: "story_type")
                 if !caption.isEmpty {
@@ -2377,7 +2386,7 @@ class ApiService {
         guard !uid.isEmpty else { completion([]); return }
 
         let endpoint = Constant.baseURL + "index.php/Api_Controller/get_stories"
-        AF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 guard let json = self?.parseStoryResponse(response.data),
                       (json["success"] as? String) == "1",
@@ -2393,7 +2402,7 @@ class ApiService {
         guard !uid.isEmpty else { completion([]); return }
 
         let endpoint = Constant.baseURL + "index.php/Api_Controller/get_contact_stories"
-        AF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 guard let json = self?.parseStoryResponse(response.data),
                       (json["success"] as? String) == "1",
@@ -2409,7 +2418,7 @@ class ApiService {
         guard !uid.isEmpty else { completion(false); return }
 
         let endpoint = Constant.baseURL + "index.php/Api_Controller/delete_story"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["uid": uid, "story_id": storyId],
                    encoding: URLEncoding.default)
             .responseData { [weak self] response in
@@ -2428,7 +2437,7 @@ class ApiService {
         guard !viewerUid.isEmpty, !storyId.isEmpty else { return }
 
         let endpoint = Constant.baseURL + "index.php/Api_Controller/mark_story_seen"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["viewer_uid": viewerUid, "story_id": storyId],
                    encoding: URLEncoding.default)
             .responseData { _ in } // fire-and-forget
@@ -2441,7 +2450,7 @@ class ApiService {
         guard !uid.isEmpty, !storyId.isEmpty else { completion([]); return }
 
         let endpoint = Constant.baseURL + "index.php/Api_Controller/get_story_viewers"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["uid": uid, "story_id": storyId],
                    encoding: URLEncoding.default)
             .responseData { [weak self] response in
@@ -2468,7 +2477,7 @@ class ApiService {
             return
         }
         let endpoint = Constant.baseURL + "index.php/Api_Controller/get_story_privacy"
-        AF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 let rawBody = response.data.flatMap { String(data: $0, encoding: .utf8) } ?? "(nil)"
                 guard let json = self?.parseStoryResponse(response.data),
@@ -2514,7 +2523,7 @@ class ApiService {
             "share_with_uids":  shareJSON,
             "never_share_uids": neverJSON,
         ]
-        AF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 let rawBody = response.data.flatMap { String(data: $0, encoding: .utf8) } ?? "(nil)"
                 guard let json = self?.parseStoryResponse(response.data) else {
@@ -2583,7 +2592,7 @@ class ApiService {
     func fetchStoryReplies(storyId: String, completion: @escaping ([StoryReply]) -> Void) {
         let viewerUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
         let endpoint = Constant.baseURL + "index.php/Api_Controller/get_story_replies"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["story_id": storyId, "viewer_uid": viewerUid],
                    encoding: URLEncoding.default)
             .responseData { [weak self] response in
@@ -2607,7 +2616,7 @@ class ApiService {
         let endpoint = Constant.baseURL + "index.php/Api_Controller/post_story_reply"
         var params: [String: String] = ["uid": uid, "story_id": storyId, "message": message]
         if let pid = parentReplyId { params["parent_id"] = pid }
-        AF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 let status = response.response?.statusCode ?? -1
                 let raw = response.data.flatMap { String(data: $0, encoding: .utf8) } ?? "(nil)"
@@ -2627,7 +2636,7 @@ class ApiService {
         let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
         guard !uid.isEmpty else { return }
         let endpoint = Constant.baseURL + "index.php/Api_Controller/toggle_reply_like"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["uid": uid, "reply_id": replyId],
                    encoding: URLEncoding.default)
             .responseData { [weak self] response in
@@ -2652,7 +2661,7 @@ class ApiService {
         let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
         guard !uid.isEmpty else { completion(StoryLikeStatus(liked: false, likesCount: 0)); return }
         let endpoint = Constant.baseURL + "index.php/Api_Controller/get_story_like_status"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["uid": uid, "story_id": storyId],
                    encoding: URLEncoding.default)
             .responseData { [weak self] response in
@@ -2668,7 +2677,7 @@ class ApiService {
 
     func fetchStoryLikes(storyId: String, completion: @escaping ([[String: Any]]) -> Void) {
         let endpoint = Constant.baseURL + "index.php/Api_Controller/get_story_likes"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["story_id": storyId],
                    encoding: URLEncoding.default)
             .responseData { [weak self] response in
@@ -2689,7 +2698,7 @@ class ApiService {
     func fetchAdvertisements(uid: String, country: String, completion: @escaping ([AdData]) -> Void) {
         let endpoint = Constant.baseURL + "get_advertisements"
         let params: [String: String] = ["uid": uid, "country": country]
-        AF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 guard let json = self?.parseStoryResponse(response.data),
                       (json["success"] as? String) == "1",
@@ -2701,7 +2710,7 @@ class ApiService {
 
     func fetchMyAdvertisements(uid: String, completion: @escaping ([AdData]) -> Void) {
         let endpoint = Constant.baseURL + "get_my_advertisements"
-        AF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 guard let json = self?.parseStoryResponse(response.data),
                       (json["success"] as? String) == "1",
@@ -2713,7 +2722,7 @@ class ApiService {
 
     func recordAdImpression(uid: String, adId: String) {
         let endpoint = Constant.baseURL + "record_ad_impression"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["uid": uid, "ad_id": adId],
                    encoding: URLEncoding.default)
             .responseData { _ in }  // fire-and-forget
@@ -2721,7 +2730,7 @@ class ApiService {
 
     func deleteAdvertisement(adId: String, completion: @escaping (Bool) -> Void) {
         let endpoint = Constant.baseURL + "delete_advertisement"
-        AF.request(endpoint, method: .post, parameters: ["ad_id": adId], encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: ["ad_id": adId], encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 let ok = (self?.parseStoryResponse(response.data)?["success"] as? String) == "1"
                 completion(ok)
@@ -2731,15 +2740,18 @@ class ApiService {
     func postAdvertisement(uid: String, country: String, category: String,
                            title: String, description: String, link: String,
                            budget: String, duration: String, states: String,
+                           orderId: String,
                            mediaData: [Data] = [],
                            completion: @escaping (Bool, String) -> Void) {
         let endpoint = Constant.baseURL + "post_advertise"
 
-        AF.upload(multipartFormData: { form in
+        EnclosureAF.upload(multipartFormData: { form in
             for (key, val) in [
                 "uid": uid, "country": country, "category": category,
                 "title": title, "description": description, "link": link,
-                "budget": budget, "duration": duration, "states": states
+                "budget": budget, "duration": duration, "states": states,
+                // the server posts the ad only against this paid order (exactly budget x duration, once)
+                "order_id": orderId
             ] {
                 if let d = val.data(using: .utf8) { form.append(d, withName: key) }
             }
@@ -2769,7 +2781,7 @@ class ApiService {
             "currency": currency,
             "customer_phone": customerPhone
         ]
-        AF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 let raw = response.data.flatMap { String(data: $0, encoding: .utf8) } ?? "(nil)"
                 let status = response.response?.statusCode ?? -1
@@ -2784,7 +2796,7 @@ class ApiService {
 
     func getPremiumStatus(uid: String, completion: @escaping (_ unlocked: Bool, _ expiryTimestamp: Double) -> Void) {
         let endpoint = Constant.baseURL + "get_premium_status"
-        AF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 let rawString = response.data.flatMap { String(data: $0, encoding: .utf8) } ?? "nil"
                 guard let json = self?.parseStoryResponse(response.data),
@@ -2801,7 +2813,7 @@ class ApiService {
     func verifyPaymentAndSavePremium(uid: String, orderId: String, completion: @escaping (_ success: Bool, _ expiryTimestamp: Double) -> Void) {
         let endpoint = Constant.baseURL + "verify_payment"
         let params: [String: String] = ["uid": uid, "order_id": orderId]
-        AF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 guard let json = self?.parseStoryResponse(response.data),
                       (json["success"] as? String) == "1" else {
@@ -2817,12 +2829,39 @@ class ApiService {
         // Route to IPG verify if order was created via IPG
         let isIPG = orderId.hasPrefix("ENCIPG_")
         let endpoint = Constant.baseURL + (isIPG ? "verify_cashfree_ipg_payment" : "verify_cashfree_payment")
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["order_id": orderId],
                    encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 let ok = (self?.parseStoryResponse(response.data)?["success"] as? String) == "1"
                 completion(ok)
+            }
+    }
+
+    /// Plans and prices for this user's country (the server decides the price). nil on failure.
+    func getPremiumPlans(uid: String, completion: @escaping ([String: Any]?) -> Void) {
+        let endpoint = Constant.baseURL + "get_premium_plans"
+        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
+            .responseData { [weak self] response in
+                guard let json = self?.parseStoryResponse(response.data),
+                      (json["success"] as? String) == "1",
+                      json["plans"] is [[String: Any]] else { completion(nil); return }
+                completion(json)
+            }
+    }
+
+    /// Cashfree order for a premium plan id (m1, m3, m6, y1). Amount and currency come from the server.
+    func createPremiumOrder(uid: String, plan: String,
+                            completion: @escaping (_ ok: Bool, _ sessionId: String, _ orderId: String, _ cfEnv: String) -> Void) {
+        let endpoint = Constant.baseURL + "create_premium_order"
+        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid, "plan": plan], encoding: URLEncoding.default)
+            .responseData { [weak self] response in
+                guard let json = self?.parseStoryResponse(response.data),
+                      (json["success"] as? String) == "1",
+                      let sessionId = json["payment_session_id"] as? String,
+                      let orderId = json["order_id"] as? String
+                else { completion(false, "", "", ""); return }
+                completion(true, sessionId, orderId, json["cf_env"] as? String ?? "SANDBOX")
             }
     }
 
@@ -2837,7 +2876,7 @@ class ApiService {
             "customer_phone": customerPhone,
             "customer_email": customerEmail
         ]
-        AF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
+        EnclosureAF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
             .responseData { [weak self] response in
                 let raw = response.data.flatMap { String(data: $0, encoding: .utf8) } ?? "(nil)"
                 let status = response.response?.statusCode ?? -1
@@ -2853,7 +2892,7 @@ class ApiService {
     func createCashfreePremiumSubscription(uid: String, phone: String,
                                            completion: @escaping (Bool, String, String, String) -> Void) {
         let endpoint = Constant.baseURL + "create_cashfree_premium_subscription"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["uid": uid, "customer_phone": phone],
                    encoding: URLEncoding.default)
             .responseData { [weak self] response in
@@ -2876,7 +2915,7 @@ class ApiService {
     func getCashfreeSubscriptionStatus(subscriptionId: String,
                                        completion: @escaping (Bool, String) -> Void) {
         let endpoint = Constant.baseURL + "get_cashfree_subscription_status"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["subscription_id": subscriptionId],
                    encoding: URLEncoding.default)
             .responseData { [weak self] response in
@@ -2892,7 +2931,7 @@ class ApiService {
         let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
         guard !uid.isEmpty else { completion(StoryLikeStatus(liked: false, likesCount: 0)); return }
         let endpoint = Constant.baseURL + "index.php/Api_Controller/toggle_story_like"
-        AF.request(endpoint, method: .post,
+        EnclosureAF.request(endpoint, method: .post,
                    parameters: ["uid": uid, "story_id": storyId],
                    encoding: URLEncoding.default)
             .responseData { [weak self] response in

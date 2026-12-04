@@ -128,6 +128,7 @@ class VerifyMobileOTPViewModel: ObservableObject {
         print("🔑 [VERIFY_OTP]   - VoIP Token: \(currentVoIPToken.isEmpty ? "EMPTY - will be sent later" : "\(currentVoIPToken.prefix(20))...")")
 
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
 
@@ -194,6 +195,8 @@ class VerifyMobileOTPViewModel: ObservableObject {
                         let phone = firstObject["mobile_no"] as? String ?? ""
                         let fcmToken = firstObject["f_token"] as? String ?? ""
                         let deviceTypeFromApi = firstObject["device_type"] as? String ?? "2"
+                        // Signed token that proves this user to the realtime server (inbox).
+                        let sessionToken = firstObject["session_token"] as? String ?? ""
 
                         DispatchQueue.main.async {
                             // ✅ Start Loader immediately (matching Android - no delay)
@@ -207,6 +210,8 @@ class VerifyMobileOTPViewModel: ObservableObject {
                             UserDefaults.standard.set(phone, forKey: Constant.PHONE_NUMBERKEY)
                             UserDefaults.standard.set(uid, forKey: Constant.UID_KEY)
                             UserDefaults.standard.set(fcmToken, forKey: Constant.FCM_TOKEN)
+                            UserDefaults.standard.set(sessionToken, forKey: "SESSION_TOKEN")
+                            InboxClient.shared.start()   // #16: connect now that we have a session token
                             UserDefaults.standard.set(deviceTypeFromApi, forKey: Constant.DEVICE_TYPE_KEY)
                             self.errorMessage = nil
                             

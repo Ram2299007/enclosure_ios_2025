@@ -24,6 +24,7 @@ struct UserInfoScreen: View {
     @State private var selectedImageForShow: SelectionBunchModel?
     
     @StateObject private var viewModel = EditProfileViewModel()
+    @State private var showSafetyNumber = false
     
     // Computed property for background tint: appThemeColor in light mode, darker tint in dark mode
     private var backgroundTintColor: Color {
@@ -61,6 +62,9 @@ struct UserInfoScreen: View {
                         
                         // Caption section
                         captionSection
+
+                        // #18f: safety number
+                        encryptionSection
                     }
                 }
             }
@@ -84,6 +88,9 @@ struct UserInfoScreen: View {
             }
             .hidden()
         )
+        .sheet(isPresented: $showSafetyNumber) {
+            SafetyNumberView(peerUid: recUserId, peerName: recUserName)
+        }
         .navigationTitle(recUserName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -105,6 +112,29 @@ struct UserInfoScreen: View {
         }
     }
     
+    // MARK: - Encryption (#18f)
+    private var encryptionSection: some View {
+        Button {
+            showSafetyNumber = true
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Encryption")
+                    .font(.custom("Inter18pt-SemiBold", size: 14))
+                    .foregroundColor(Color("TextColor"))
+                Text("Messages and media are end-to-end encrypted. Tap to verify.")
+                    .font(.custom("Inter18pt-Regular", size: 12))
+                    .foregroundColor(Color("TextColor").opacity(0.7))
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 12)
+    }
+
     // MARK: - Profile Section
     private var profileSection: some View {
         VStack(spacing: 0) {

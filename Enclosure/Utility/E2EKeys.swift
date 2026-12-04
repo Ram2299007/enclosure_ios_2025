@@ -1,0 +1,183 @@
+import CryptoKit
+import Foundation
+import Security
+
+/// This phone's end-to-end key (#18) and the public keys of other users. Same behaviour
+/// as Android Utils/E2EKeys.java.
+///
+/// The X25519 private key never leaves the phone: it is kept in the Keychain (this device
+/// only, readable after first unlock so pushes can be decrypted later). The public key is
+/// published to the server (set_e2e_key) whenever the inbox connects. Other users' public
+/// keys come from get_e2e_keys and are cached for 10 minutes.
+enum E2EKeys {
+    private static let service = "com.enclosure.e2e"
+    private static let account = "identity-x25519"
+    private static let base = "https://confidential.enclosuremessenger.com/"
+    private static let publishEvery: TimeInterval = 24 * 3600
+    private static let peerTTL: TimeInterval = 600
+
+    private static let lock = NSLock()
+    private static var cachedKey: Curve25519.KeyAgreement.PrivateKey?
+    private static var peerKeys: [String: Data] = [:]
+    private static var peerFetchedAt: [String: Date] = [:]
+
+    /// Shared with the Notification Service Extension (it opens encrypted pushes, #18c-2).
+    /// An app group id works as a keychain access group for apps in that group.
+    static let sharedGroup = "group.com.enclosure.data"
+    static var shared: UserDefaults? { UserDefaults(suiteName: sharedGroup) }
+
+    private static func keychainQuery(group: String?) -> [String: Any] {
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: account]
+        if let group = group { q[kSecAttrAccessGroup as String] = group }
+        return q
+    }
+
+    private static func readKey(group: String?) -> Curve25519.KeyAgreement.PrivateKey? {
+        var q = keychainQuery(group: group)
+        q[kSecReturnData as String] = true
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: data)
+    }
+
+    private static func storeKey(_ key: Curve25519.KeyAgreement.PrivateKey) -> OSStatus {
+        let q = keychainQuery(group: sharedGroup)
+        SecItemDelete(q as CFDictionary)
+        var add = q
+        add[kSecValueData as String] = key.rawRepresentation
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(add as CFDictionary, nil)
+    }
+
+    /// This phone's private key; made on first use. Nil only if the Keychain fails.
+    static func myPrivateKey() -> Curve25519.KeyAgreement.PrivateKey? {
+        lock.lock(); defer { lock.unlock() }
+        if let k = cachedKey { return k }
+        if let key = readKey(group: sharedGroup) {
+            cachedKey = key
+            return key
+        }
+        // Key from before #18c-2 (app-only keychain group): move it to the shared group,
+        // keeping the same key so nothing needs to be re-published.
+        if let legacy = readKey(group: nil) {
+            // (The old copy stays: a delete without an access group would match both.)
+            if storeKey(legacy) == errSecSuccess { NSLog("✅ [E2E] Key copied to the shared keychain group") }
+            cachedKey = legacy
+            return legacy
+        }
+        let key = Curve25519.KeyAgreement.PrivateKey()
+        let status = storeKey(key)
+        guard status == errSecSuccess else {
+            NSLog("🚫 [E2E] Could not store key: \(status)")
+            return nil
+        }
+        UserDefaults.standard.removeObject(forKey: "e2e_published_key_id")
+        cachedKey = key
+        return key
+    }
+
+    static func myPublicKey() -> Data? { myPrivateKey()?.publicKey.rawRepresentation }
+
+    /// Publishes this phone's public key if the server may not have it.
+    static func publishIfNeeded() {
+        let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        guard !uid.isEmpty, !ApiAuth.token.isEmpty, let pub = myPublicKey() else { return }
+        shared?.set(uid, forKey: "e2e_my_uid")
+        let keyId = E2ECrypto.keyId(pub)
+        let d = UserDefaults.standard
+        if d.string(forKey: "e2e_published_key_id") == keyId, d.string(forKey: "e2e_published_uid") == uid,
+           Date().timeIntervalSince1970 - d.double(forKey: "e2e_published_at") < publishEvery { return }
+        var request = URLRequest(url: URL(string: base + "set_e2e_key")!, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = form(["uid": uid, "pub": pub.base64EncodedString()])
+        request.addEnclosureSession()
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            if json?["key_id"] as? String == keyId {
+                d.set(keyId, forKey: "e2e_published_key_id")
+                d.set(uid, forKey: "e2e_published_uid")
+                d.set(Date().timeIntervalSince1970, forKey: "e2e_published_at")
+                NSLog("✅ [E2E] Published key \(keyId)")
+            } else {
+                let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+                NSLog("⚠️ [E2E] Publish failed: HTTP \(code) \(json?["message"] as? String ?? "")")
+            }
+        }.resume()
+    }
+
+    struct LookupFailed: Error {}
+
+    /// The public key of `uid`, or nil if they have none yet (old app). Throws when the
+    /// server can't be reached. Blocking: call off the main thread.
+    static func publicKey(of uid: String) throws -> Data? {
+        guard !uid.isEmpty else { return nil }
+        lock.lock()
+        if let at = peerFetchedAt[uid], Date().timeIntervalSince(at) < peerTTL {
+            defer { lock.unlock() }
+            return peerKeys[uid]
+        }
+        lock.unlock()
+        guard fetch([uid]) else { throw LookupFailed() }
+        lock.lock(); defer { lock.unlock() }
+        return peerKeys[uid]
+    }
+
+    /// Cached public key of `uid` (even if due for a refresh), or nil. No network.
+    static func cachedPublicKey(of uid: String) -> Data? {
+        lock.lock(); defer { lock.unlock() }
+        return peerKeys[uid]
+    }
+
+    /// Forget a cached key, e.g. after a message failed to open (they may have a new phone).
+    static func forget(_ uid: String) {
+        lock.lock(); peerFetchedAt.removeValue(forKey: uid); lock.unlock()
+    }
+
+    /// Fetches public keys of `uids` into the cache. Blocking: call off the main thread.
+    @discardableResult
+    static func fetch(_ uids: [String]) -> Bool {
+        let wanted = uids.filter { !$0.isEmpty }
+        guard !wanted.isEmpty else { return true }
+        var request = URLRequest(url: URL(string: base + "get_e2e_keys")!, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = form(["uids": wanted.joined(separator: ",")])
+        request.addEnclosureSession()
+        let done = DispatchSemaphore(value: 0)
+        var found: [String: Data]?
+        URLSession.shared.dataTask(with: request) { data, _, _ in
+            defer { done.signal() }
+            guard let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  json["error_code"] as? String == "200" else { return }
+            var keys: [String: Data] = [:]
+            for row in json["data"] as? [[String: Any]] ?? [] {
+                if let u = row["uid"] as? String, let p = (row["pub"] as? String).flatMap({ Data(base64Encoded: $0) }),
+                   p.count == 32 { keys[u] = p }
+            }
+            found = keys
+        }.resume()
+        done.wait()
+        guard let keys = found else { return false }
+        lock.lock(); defer { lock.unlock() }
+        let now = Date()
+        for u in wanted {
+            if let new = keys[u] { KeyChangeNotice.seen(u, keyId: E2ECrypto.keyId(new)) }
+            peerKeys[u] = keys[u]
+            peerFetchedAt[u] = now
+            if let k = keys[u] { shared?.set(k.base64EncodedString(), forKey: "e2e_peer_" + u) }
+        }
+        return true
+    }
+
+    private static func form(_ fields: [String: String]) -> Data {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return Data(fields.map { k, v in
+            "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")"
+        }.joined(separator: "&").utf8)
+    }
+}

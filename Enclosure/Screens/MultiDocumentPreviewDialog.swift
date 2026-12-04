@@ -8,8 +8,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import QuickLook
-import FirebaseStorage
-import FirebaseDatabase
 
 struct MultiDocumentPreviewDialog: View {
     @Environment(\.dismiss) private var dismiss
@@ -245,38 +243,9 @@ struct MultiDocumentPreviewDialog: View {
     
     /// Check if message exists in Firebase and stop progress bar (matching Android behavior)
     private func checkMessageInFirebaseAndStopProgress(messageId: String, receiverUid: String) {
-        let senderId = Constant.SenderIdMy
-        let receiverRoom = receiverUid + senderId
-        let database = Database.database().reference()
-        let messageRef = database.child(Constant.CHAT).child(receiverRoom).child(messageId)
-        
-        print("🔍 [ProgressBar] Checking if document message exists in Firebase: \(messageId)")
-        
-        // Check if message exists in Firebase (matching Android addListenerForSingleValueEvent)
-        messageRef.observeSingleEvent(of: .value) { snapshot in
-            if snapshot.exists() {
-                print("✅ [ProgressBar] Document message confirmed in Firebase, stopping animation and updating receiverLoader")
-                
-                // Remove from pending table (matching Android removePendingMessage)
-                let removed = DatabaseHelper.shared.removePendingMessage(modelId: messageId, receiverUid: receiverUid)
-                if removed {
-                    print("✅ [PendingMessages] Removed pending document message from SQLite: \(messageId)")
-                }
-                
-                // Update receiverLoader to 1 to stop progress bar (matching Android setIndeterminate(false))
-                let receiverLoaderRef = database.child(Constant.CHAT).child(receiverRoom).child(messageId).child("receiverLoader")
-                receiverLoaderRef.setValue(1) { error, _ in
-                    if let error = error {
-                        print("❌ [ProgressBar] Error updating receiverLoader: \(error.localizedDescription)")
-                    } else {
-                        print("✅ [ProgressBar] receiverLoader updated to 1 for document message: \(messageId)")
-                    }
-                }
-            } else {
-                print("⚠️ [ProgressBar] Document message not found in Firebase yet, keeping animation")
-                // Keep receiverLoader as 0, animation continues
-            }
-        }
+        // #16g-2: messages are no longer copied to Firebase; the progress stops when the
+        // realtime inbox confirms the message ("sent", see InboxClient.onSent).
+        _ = (messageId, receiverUid)
     }
     
     private func handleMultiDocumentSend(caption: String) {
@@ -477,9 +446,10 @@ struct MultiDocumentPreviewDialog: View {
     // Upload document to Firebase Storage
     private func uploadDocumentToFirebase(data: Data, remoteFileName: String, mimeType: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let ref = MediaStorage.reference().child(storagePath)
+        let metadata = MediaStorageMetadata()
         metadata.contentType = mimeType
+        metadata.recipients = 1   // 1:1 chat: deleted once the receiver has it
         
         ref.putData(data, metadata: metadata) { _, error in
             if let error = error {

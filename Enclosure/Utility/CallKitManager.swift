@@ -34,6 +34,7 @@ class CallKitManager: NSObject {
     
     // Store active calls
     private var activeCalls: [UUID: CallInfo] = [:]
+    private var answeredCalls = Set<UUID>()   // #16h-2: ended before this = declined
     
     // Completion handlers
     var onAnswerCall: ((String, String, String, Bool) -> Void)?
@@ -271,6 +272,19 @@ class CallKitManager: NSObject {
     
     // MARK: - Report Call Connected
     /// Tell CallKit the call is now connected (updates Dynamic Island UI).
+    /// #21: a VoIP push we won't ring for (not sealed / not openable). iOS still requires a CallKit
+    /// report for every VoIP push, so report one and end it straight away as failed.
+    func reportRejectedCall(completion: @escaping () -> Void) {
+        let uuid = UUID()
+        let update = CXCallUpdate()
+        update.remoteHandle = CXHandle(type: .generic, value: "Enclosure")
+        update.localizedCallerName = "Enclosure"
+        provider.reportNewIncomingCall(with: uuid, update: update) { _ in
+            self.provider.reportCall(with: uuid, endedAt: Date(), reason: .failed)
+            completion()
+        }
+    }
+
     func reportCallConnected(uuid: UUID) {
         provider.reportOutgoingCall(with: uuid, connectedAt: Date())
         NSLog("✅ [CallKit] Reported call connected: \(uuid)")
@@ -310,6 +324,7 @@ class CallKitManager: NSObject {
         
         provider.reportCall(with: uuid, endedAt: Date(), reason: reason)
         activeCalls.removeValue(forKey: uuid)
+        answeredCalls.remove(uuid)
         
         // Reset audio ready flag when call ends
         if activeCalls.isEmpty {
@@ -345,6 +360,7 @@ extension CallKitManager: CXProviderDelegate {
     }
     
     func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
+        answeredCalls.insert(action.callUUID)
         CallLogger.log("User ANSWERED call: \(action.callUUID)", category: .callkit)
         print("📞 [CallKit] User answered call: \(action.callUUID)")
         
@@ -411,6 +427,13 @@ extension CallKitManager: CXProviderDelegate {
             return
         }
         
+        // #16h-2: ended while still ringing = declined; tell the caller (it used to keep ringing)
+        if !answeredCalls.contains(action.callUUID) {
+            CallSignals.send(to: callInfo.callerUid, type: CallSignals.decline,
+                             video: callInfo.isVideoCall, roomId: callInfo.roomId)
+        }
+        answeredCalls.remove(action.callUUID)
+
         // Notify app to end call (legacy decline handler)
         DispatchQueue.main.async {
             self.onDeclineCall?(callInfo.roomId)

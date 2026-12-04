@@ -7,7 +7,6 @@
 
 
 import Foundation
-import FirebaseDatabase
 
 private enum ChatCacheFallbackReason: CustomStringConvertible {
     case prefetch
@@ -36,7 +35,9 @@ class ChatViewModel: ObservableObject {
     private let networkMonitor = NetworkMonitor.shared
     
     // Firebase listener handle
-    private var firebaseListenerHandle: DatabaseHandle?
+    private var firebaseListenerHandle: UInt?   // set (0) while the inbox observer is active
+    private var inboxObserver: NSObjectProtocol?           // #16h-1
+    private var inboxRefreshWork: DispatchWorkItem?
     private var isRefreshingFromSocket = false // Prevent recursive calls
     private var isFetchInFlight = false // Prevent duplicate API calls
     
@@ -213,58 +214,25 @@ class ChatViewModel: ObservableObject {
     
     // MARK: - Firebase Realtime Database Listener (matching Android ChattingRoomUtils)
     private func setupChattingSocketListener(uid: String) {
-        // Only set up listener once
-        guard firebaseListenerHandle == nil else {
-            print("🔵 [ChatViewModel] Firebase listener already set up")
-            return
-        }
-        
-        let database = Database.database().reference()
-        let chattingSocketPath = "\(Constant.chattingSocket)/\(uid)"
-        
-        print("🔵 [ChatViewModel] Setting up Firebase listener for path: \(chattingSocketPath)")
-        
-        // Listen for value changes (matching Android addValueEventListener)
-        firebaseListenerHandle = database.child(chattingSocketPath).observe(.value) { [weak self] snapshot in
-            guard let self = self else { return }
-            
-            // Get the message value (matching Android snapshot.getValue(String.class))
-            if snapshot.exists(), let message = snapshot.value as? String {
-                print("🔵 [ChatViewModel] Live update received: \(message)")
-                
-                // Refresh chat list when socket message changes (matching Android)
-                // This triggers a refresh of the active chat list
-                DispatchQueue.main.async {
-                    print("🔵 [ChatViewModel] Refreshing chat list due to socket update")
-                    self.isRefreshingFromSocket = true
-                    // Call fetchChatListInternal to avoid setting up listener again
-                    self.fetchChatListInternal(uid: uid)
-                }
-            } else {
-                // No message found (matching Android "No message found")
-                print("⚠️ [ChatViewModel] No message found (snapshot doesn't exist or value is not String)")
+        // #16h-1: the list refreshes when the inbox brings something (no Firebase chattingSocket)
+        guard inboxObserver == nil else { return }
+        firebaseListenerHandle = 0
+        inboxObserver = NotificationCenter.default.addObserver(forName: .inboxUpdated, object: nil, queue: .main) { [weak self] note in
+            guard let self = self, note.userInfo?["sent"] == nil else { return }
+            self.inboxRefreshWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.isRefreshingFromSocket = true
+                self?.fetchChatListInternal(uid: uid)
             }
-        } withCancel: { error in
-            // Handle cancellation/error (matching Android onCancelled)
-            print("🚫 [ChatViewModel] Firebase database error: \(error.localizedDescription)")
-        }
-        
-        // Verify listener was set up
-        if firebaseListenerHandle != nil {
-            print("✅ [ChatViewModel] Firebase listener set up successfully with handle: \(firebaseListenerHandle!)")
-        } else {
-            print("🚫 [ChatViewModel] Failed to set up Firebase listener")
+            self.inboxRefreshWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
         }
     }
     
     private func removeChattingSocketListener() {
-        guard let handle = firebaseListenerHandle else { return }
-        
-        let database = Database.database().reference()
-        let chattingSocketPath = "\(Constant.chattingSocket)/\(Constant.SenderIdMy)"
-        
-        print("🔵 [ChatViewModel] Removing Firebase listener for path: \(chattingSocketPath)")
-        database.child(chattingSocketPath).removeObserver(withHandle: handle)
+        if let o = inboxObserver { NotificationCenter.default.removeObserver(o) }
+        inboxObserver = nil
+        inboxRefreshWork?.cancel()
         firebaseListenerHandle = nil
     }
 

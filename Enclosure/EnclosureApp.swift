@@ -26,6 +26,137 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         NSLog("🚨 [ENCLOSURE_APP] APP LAUNCHED - LOGGING TEST")
         NSLog("🚨🚨🚨 [ENCLOSURE_APP] ========================================")
         NSLog("📤 [AppDelegate] didFinishLaunchingWithOptions CALLED")
+        SessionGuard.check()   // #12: no login carried over from a backup of another device
+        ICloudBackup.registerBackgroundTask()   // #12 automatic iCloud backups (must be registered during launch)
+        ICloudBackup.schedule()
+        #if DEBUG
+        // #12 test hook (Debug only): `-backupTest <password> [-backupInspect <file in Documents>]`
+        // makes a backup into Documents/backup_test.encbak and inspects a backup file; logs counts.
+        if let pw = UserDefaults.standard.string(forKey: "backupTest"), !pw.isEmpty {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
+                let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                do {
+                    let (url, r, code) = try ChatBackup.create(password: pw, includeMedia: true)
+                    try? code.write(to: docs.appendingPathComponent("backup_test_code.txt"), atomically: true, encoding: .utf8)
+                    let dest = docs.appendingPathComponent("backup_test.encbak")
+                    try? FileManager.default.removeItem(at: dest)
+                    try FileManager.default.moveItem(at: url, to: dest)
+                    NSLog("🧪 [BackupTest] created \(r.messages) messages, \(r.media) media")
+                    let own = try ChatBackup.inspect(dest, password: pw)
+                    NSLog("🧪 [BackupTest] own file inspects as \(own.messages) messages, \(own.media) media")
+                    do { _ = try ChatBackup.inspect(dest, password: pw + "x"); NSLog("🧪 [BackupTest] WRONG PASSWORD ACCEPTED") }
+                    catch { NSLog("🧪 [BackupTest] wrong password refused: \(error.localizedDescription)") }
+                    if let other = UserDefaults.standard.string(forKey: "backupInspect"), !other.isEmpty {
+                        let o = try ChatBackup.inspect(docs.appendingPathComponent(other), password: pw)
+                        NSLog("🧪 [BackupTest] \(other) inspects as \(o.messages) messages, \(o.media) media")
+                    }
+                } catch {
+                    NSLog("🧪 [BackupTest] FAILED: \(error)")
+                }
+            }
+        }
+        // #12 test hook (Debug only): `-openChatBackup 1` shows the Chat backup screen,
+        // `-openChatBackup restore` the after-login restore screen (for Simulator screenshots).
+        if let which = UserDefaults.standard.string(forKey: "openChatBackup"), !which.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+                var top = root
+                while let p = top?.presentedViewController { top = p }
+                let view: AnyView = which == "restore"
+                    ? AnyView(RestoreBackupView { top?.presentedViewController?.dismiss(animated: true) })
+                    : which == "pay"   // `-openChatBackup pay`: the Premium plans screen
+                    ? AnyView(NavigationStack { PayView() })
+                    : which == "number"   // `-openChatBackup number`: the login phone-number screen
+                    ? AnyView(NavigationStack { whatsYourNumber() })
+                    : AnyView(NavigationStack { ChatBackupView() })
+                let host = UIHostingController(rootView: view)
+                host.modalPresentationStyle = .fullScreen
+                top?.present(host, animated: false)
+            }
+        }
+        // Test hook (Debug only): `-otpSendTest +8600000000123` runs the login "Send code" request,
+        // so a country without SMS shows the "Coming soon for your country" toast.
+        if let number = UserDefaults.standard.string(forKey: "otpSendTest"), !number.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                let vm = SendOTPViewModel()
+                EnclosureApp.otpTestModel = vm
+                vm.sendOTP(mobileNo: number, cID: "1", cCode: "+86")
+            }
+        }
+        // #12 test hook (Debug only): `-icloudTest <password>` sets the backup password (new key),
+        // backs up to iCloud, finds the file, checks a wrong password, restores with the password
+        // and with the recovery code (restore only adds missing rows). Logs "🧪 [ICloudTest]".
+        if let pw = UserDefaults.standard.string(forKey: "icloudTest"), !pw.isEmpty {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
+                func log(_ s: String) { NSLog("🧪 [ICloudTest] \(s)") }
+                log("signed in: \(ICloudBackup.isSignedIn), uid: \(ICloudBackup.uid)")
+                do {
+                    log("container folder: \(try ICloudBackup.folder().path)")
+                    let code = try ICloudBackup.setPassword(pw)
+                    let r = try ICloudBackup.backupNow()
+                    log("backed up \(r.messages) messages, \(r.media) media, size \(ICloudBackup.lastBackupSize)")
+                    log("upload problem: \(ICloudBackup.uploadProblem(wait: 20) ?? "none (uploaded)")")
+                    let sem = DispatchSemaphore(value: 0)
+                    var found: ICloudBackup.Info?
+                    ICloudBackup.find(timeout: 30) { res in
+                        if case .success(let i) = res { found = i } else if case .failure(let e) = res { log("find error: \(e)") }
+                        sem.signal()
+                    }
+                    sem.wait()
+                    guard let info = found else { log("FAILED: backup not found in iCloud"); return }
+                    log("found \(info.url.lastPathComponent) size \(info.size) date \(String(describing: info.date))")
+                    do { _ = try ICloudBackup.restore(info, secret: pw + "x"); log("WRONG PASSWORD ACCEPTED") }
+                    catch { log("wrong password refused: \(error.localizedDescription)") }
+                    let a = try ICloudBackup.restore(info, secret: pw)
+                    log("restore with password OK: \(a.messages) new messages, \(a.media) new media")
+                    let b = try ICloudBackup.restore(info, secret: code)
+                    log("restore with recovery code OK: \(b.messages) new messages, \(b.media) new media")
+                    log("key kept after restore: \(ICloudBackup.hasKey)")
+                    log("PASSED")
+                } catch {
+                    log("FAILED: \(error.localizedDescription)")
+                }
+            }
+        }
+        // Test hook (Debug only): `-sendTest "<to uid>|<text>"` sends a text through the inbox,
+        // copying the shape of my last own text in that chat (for tests without tapping).
+        if let spec = UserDefaults.standard.string(forKey: "sendTest"), let bar = spec.firstIndex(of: "|") {
+            let to = String(spec[..<bar]), text = String(spec[spec.index(after: bar)...])
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+                let me = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+                guard var b = LocalMessageStore.shared.page(chatUid: to, limit: 200)
+                        .first(where: { ($0["uid"] as? String) == me && ($0["dataType"] as? String ?? "").lowercased() == "text" }) else {
+                    NSLog("🧪 [SendTest] no own text in chat \(to) to copy"); return
+                }
+                let now = Int64(Date().timeIntervalSince1970 * 1000)
+                b["modelId"] = "sendtest\(now)"
+                b["message"] = text
+                b["timestamp"] = now
+                b.removeValue(forKey: "emojiModel"); b.removeValue(forKey: "emojiCount")
+                // Same path as the send button (inbox + PHP metadata, so the receiver's chat list
+                // shows the unread count and time).
+                b["id"] = b["modelId"]
+                let f = DateFormatter(); f.dateFormat = "hh:mm a"
+                b["time"] = f.string(from: Date()).lowercased()
+                guard let model = ChattingScreen.parseMessageFromDict(b, messageId: "sendtest\(now)") else {
+                    NSLog("🧪 [SendTest] could not build the message"); return
+                }
+                InboxClient.shared.start()
+                MessageUploadService.shared.uploadMessage(model: model, userFTokenKey: "") { ok, err in
+                    NSLog("🧪 [SendTest] sent \(model.id) to \(to): \(ok) \(err ?? "")")
+                }
+            }
+        }
+        // #19 test hook (Debug builds only): `-groupCallTest <call room id> [-groupCallVideo 1]`
+        // opens the group call screen for that call (the Simulator can't do 1:1 calls).
+        if let call = UserDefaults.standard.string(forKey: "groupCallTest"), !call.isEmpty {
+            let video = UserDefaults.standard.bool(forKey: "groupCallVideo")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                GroupCallPresenter.start(callRoomId: call, myPeerId: "ios-test-" + UUID().uuidString.prefix(8),
+                                         video: video, others: [])
+            }
+        }
+        #endif
         print("🚨🚨🚨 [ENCLOSURE_APP] ========================================")
         print("🚨 [ENCLOSURE_APP] APP LAUNCHED - LOGGING TEST")
         print("🚨🚨🚨 [ENCLOSURE_APP] ========================================")
@@ -36,6 +167,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // Set notification center delegate to handle interactions
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
         NSLog("📱 [AppDelegate] NotificationDelegate set")
+
+        // #16: connect to the message inbox (no-op until the user has a session token)
+        InboxClient.shared.start()
+        ChatReset.check()   // server-wide fresh start for chats
         
         // Check if app was launched from remote notification (when app is terminated and user taps notification)
         if let remoteNotification = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
@@ -186,6 +321,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // CRITICAL: Use NSLog to ensure logs appear in Console.app even if Xcode console doesn't show them
         NSLog("🚨🚨🚨 [FCM] ============================================")
         NSLog("🚨 [FCM] NOTIFICATION RECEIVED IN APPDELEGATE!!!")
+        // #16: fetch waiting messages from the inbox so they are stored on the phone
+        InboxClient.shared.start()
         NSLog("🚨 [FCM] App State: \(application.applicationState.rawValue) (0=active, 1=inactive, 2=background)")
         NSLog("🚨🚨🚨 [FCM] ============================================")
         
@@ -281,6 +418,13 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     
     // MARK: - Handle Call Notification with CallKit
     private func handleCallNotification(userInfo: [AnyHashable: Any], isVideoCall: Bool, completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        let opened = E2EPush.openCall(userInfo)   // #19c
+        guard E2EPush.callPushAcceptable(original: userInfo, opened: opened) else {   // #21
+            NSLog("🚫 [CallKit] call push not sealed / not openable: ignored")
+            completionHandler(.noData)
+            return
+        }
+        let userInfo = opened
         let callType = isVideoCall ? "VIDEO" : "VOICE"
         NSLog("📞📞📞 [CallKit] ========== PROCESSING \(callType) CALL NOTIFICATION ==========")
         print("📞📞📞 [CallKit] ========== PROCESSING \(callType) CALL NOTIFICATION ==========")
@@ -466,6 +610,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     // Handle app becoming active (when Share Extension opens app that's already running)
     func applicationDidBecomeActive(_ application: UIApplication) {
         NSLog("📤📤📤 [AppDelegate] applicationDidBecomeActive CALLED")
+        InboxClient.shared.start()   // #16: (re)connect to the message inbox when the app comes back
+        ChatReset.check()
         print("📤 [AppDelegate] applicationDidBecomeActive CALLED")
         // Check for shared content when app becomes active
         // File container is fast - minimal delay needed
@@ -486,6 +632,7 @@ extension Notification.Name {
 
 @main
 struct EnclosureApp: App {
+    static var otpTestModel: SendOTPViewModel?   // keeps the -otpSendTest request alive
     let persistenceController = PersistenceController.shared
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @Environment(\.scenePhase) var scenePhase
@@ -508,6 +655,9 @@ struct EnclosureApp: App {
                     NSLog("📤📤📤 [EnclosureApp] Scene phase changed to: \(String(describing: newPhase))")
                     print("📤 [EnclosureApp] Scene phase changed to: \(String(describing: newPhase))")
                     
+                    if newPhase == .background {
+                        ICloudBackup.schedule()   // #12: keep the next automatic backup queued
+                    }
                     if newPhase == .active {
                         NSLog("📤📤📤 [EnclosureApp] App became ACTIVE - checking for shared content...")
                         print("📤 [EnclosureApp] App became ACTIVE - checking for shared content...")

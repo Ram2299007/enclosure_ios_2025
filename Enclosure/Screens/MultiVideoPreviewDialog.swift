@@ -9,8 +9,6 @@ import SwiftUI
 import AVFoundation
 import AVKit
 import Photos
-import FirebaseStorage
-import FirebaseDatabase
 
 // MARK: - Multi-Video Preview Dialog (matching MultiImagePreviewDialog design)
 struct MultiVideoPreviewDialog: View {
@@ -403,38 +401,9 @@ struct MultiVideoPreviewDialog: View {
     
     /// Check if message exists in Firebase and stop progress bar (matching Android behavior)
     private func checkMessageInFirebaseAndStopProgress(messageId: String, receiverUid: String) {
-        let senderId = Constant.SenderIdMy
-        let receiverRoom = receiverUid + senderId
-        let database = Database.database().reference()
-        let messageRef = database.child(Constant.CHAT).child(receiverRoom).child(messageId)
-        
-        print("🔍 [ProgressBar] Checking if video message exists in Firebase: \(messageId)")
-        
-        // Check if message exists in Firebase (matching Android addListenerForSingleValueEvent)
-        messageRef.observeSingleEvent(of: .value) { snapshot in
-            if snapshot.exists() {
-                print("✅ [ProgressBar] Video message confirmed in Firebase, stopping animation and updating receiverLoader")
-                
-                // Remove from pending table (matching Android removePendingMessage)
-                let removed = DatabaseHelper.shared.removePendingMessage(modelId: messageId, receiverUid: receiverUid)
-                if removed {
-                    print("✅ [PendingMessages] Removed pending video message from SQLite: \(messageId)")
-                }
-                
-                // Update receiverLoader to 1 to stop progress bar (matching Android setIndeterminate(false))
-                let receiverLoaderRef = database.child(Constant.CHAT).child(receiverRoom).child(messageId).child("receiverLoader")
-                receiverLoaderRef.setValue(1) { error, _ in
-                    if let error = error {
-                        print("❌ [ProgressBar] Error updating receiverLoader: \(error.localizedDescription)")
-                    } else {
-                        print("✅ [ProgressBar] receiverLoader updated to 1 for video message: \(messageId)")
-                    }
-                }
-            } else {
-                print("⚠️ [ProgressBar] Video message not found in Firebase yet, keeping animation")
-                // Keep receiverLoader as 0, animation continues
-            }
-        }
+        // #16g-2: messages are no longer copied to Firebase; the progress stops when the
+        // realtime inbox confirms the message ("sent", see InboxClient.onSent).
+        _ = (messageId, receiverUid)
     }
     
     private func handleMultiVideoSend(caption: String) {
@@ -644,7 +613,7 @@ struct MultiVideoPreviewDialog: View {
         options.isNetworkAccessAllowed = true
         options.resizeMode = .exact
         
-        let thumbnailSize = CGSize(width: 800, height: 800)
+        let thumbnailSize = CGSize(width: 640, height: 640) // same as Android previews
         
         imageManager.requestImage(
             for: asset,
@@ -679,18 +648,26 @@ struct MultiVideoPreviewDialog: View {
                 return
             }
             
-            // Export AVAsset to Data
-            if let urlAsset = avAsset as? AVURLAsset {
-                // Direct file URL available
-                do {
-                    let videoData = try Data(contentsOf: urlAsset.url)
-                    completion(.success(videoData))
-                } catch {
-                    completion(.failure(error))
+            // Shrink to 720p H.264 first (same as Android); nil = already small or failed.
+            VideoCompressor.compress(avAsset) { compressedURL in
+                if let url = compressedURL, let data = try? Data(contentsOf: url) {
+                    try? FileManager.default.removeItem(at: url)
+                    completion(.success(data))
+                    return
                 }
-            } else {
-                // Need to export the asset
-                self.exportAVAssetToData(avAsset, completion: completion)
+                // Export AVAsset to Data
+                if let urlAsset = avAsset as? AVURLAsset {
+                    // Direct file URL available
+                    do {
+                        let videoData = try Data(contentsOf: urlAsset.url)
+                        completion(.success(videoData))
+                    } catch {
+                        completion(.failure(error))
+                    }
+                } else {
+                    // Need to export the asset
+                    self.exportAVAssetToData(avAsset, completion: completion)
+                }
             }
         }
     }
@@ -728,9 +705,10 @@ struct MultiVideoPreviewDialog: View {
     // Note: Firebase Storage handles background uploads automatically, so we don't need background tasks
     private func uploadThumbnailToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let ref = MediaStorage.reference().child(storagePath)
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
+        metadata.recipients = 1   // 1:1 chat: deleted once the receiver has it
         
         ref.putData(data, metadata: metadata) { _, error in
             if let error = error {
@@ -759,9 +737,10 @@ struct MultiVideoPreviewDialog: View {
     // Video uploads can take minutes, which exceeds the 30-second background task limit
     private func uploadVideoFileToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let ref = MediaStorage.reference().child(storagePath)
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "video/mp4"
+        metadata.recipients = 1   // 1:1 chat: deleted once the receiver has it
         
         ref.putData(data, metadata: metadata) { _, error in
             if let error = error {

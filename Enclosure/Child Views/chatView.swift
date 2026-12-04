@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import FirebaseDatabase
 import UIKit
 
 struct chatView: View {
@@ -24,7 +23,6 @@ struct chatView: View {
     @State private var navigateToDummyChatScreen: Bool = false
     
     // Firebase listener handle
-    @State private var firebaseListenerHandle: DatabaseHandle?
     @State private var showSessionEndedDialog: Bool = false
     @State private var didCheckSessionStatus: Bool = false
     @State private var lastUpdateTimestamp: Date = Date() // Force UI refresh trigger
@@ -395,8 +393,10 @@ struct chatView: View {
         // Matching Android adapter logic: lines 305-422
         // Android drawables: gallery, videopng, mike, contact, documentsvg
         private var captionContent: (text: String, imageName: String?) {
+            // The server keeps no message text (WhatsApp model): the preview comes from this phone.
+            let message = ChatSync.lastTextPreview(chat.uid) ?? chat.message
             // If message is empty, show dataType-specific text and image icon
-            if chat.message.isEmpty {
+            if message.isEmpty {
                 switch chat.dataType {
                 case "img":
                     return ("Photo", "gallery") // R.drawable.gallery
@@ -420,9 +420,9 @@ struct chatView: View {
                 // If message is not empty, show the message text (truncated to 25 chars)
                 // Android: lines 416-421
                 // For doc type with message, it might be a filename
-                if chat.dataType == "doc" && chat.message != "doc" {
+                if chat.dataType == "doc" && message != "doc" {
                     // Show filename from message field
-                    let fileName = chat.message
+                    let fileName = message
                     if fileName.count > 25 {
                         return (String(fileName.prefix(25)) + "...", "documentsvg")
                     } else {
@@ -430,7 +430,7 @@ struct chatView: View {
                     }
                 } else {
                     // Regular message text
-                    let messageText = chat.message
+                    let messageText = message
                     if messageText.count > 25 {
                         return (String(messageText.prefix(25)) + "...", nil)
                     } else {
@@ -463,78 +463,12 @@ struct chatView: View {
     
     // MARK: - Firebase Realtime Database Listener (matching Android ChattingRoom.java)
     private func setupChattingSocketListener(uid: String) {
-        let database = Database.database().reference()
-        let chattingSocketPath = "\(Constant.chattingSocket)/\(uid)"
-        
-        print("🔵 [chatView] Setting up Firebase listener for path: \(chattingSocketPath)")
-        print("🔵 [chatView] Current UID: \(uid)")
-        
-        // Remove existing listener if any
-        if let existingHandle = firebaseListenerHandle {
-            database.child(chattingSocketPath).removeObserver(withHandle: existingHandle)
-            firebaseListenerHandle = nil
-        }
-        
-        // Listen for value changes (matching Android addValueEventListener)
-        firebaseListenerHandle = database.child(chattingSocketPath).observe(.value) { [weak viewModel] snapshot in
-            guard let viewModel = viewModel else {
-                print("⚠️ [chatView] ViewModel is nil, skipping update")
-                return
-            }
-            
-            // Check if snapshot exists and has a value (matching Android message != null check)
-            if snapshot.exists() {
-                // Get the message value (matching Android snapshot.getValue(String.class))
-                if let message = snapshot.value as? String {
-                    print("🔵 [chatView] Live update received: \(message)")
-                    print("🔵 [chatView] Current chat list count: \(viewModel.chatList.count)")
-                    
-                    // Refresh chat list when socket message changes (matching Android commented code)
-                    // This triggers a refresh of the active chat list
-                    DispatchQueue.main.async {
-                        print("🔵 [chatView] Refreshing chat list due to socket update")
-                        print("🔵 [chatView] Before refresh - Total notifications: \(viewModel.chatList.reduce(0) { $0 + $1.notification })")
-                        viewModel.fetchChatList(uid: uid)
-                    }
-                } else {
-                    // Value exists but is not a String (could be other type or null)
-                    print("⚠️ [chatView] Snapshot exists but value is not String. Value type: \(type(of: snapshot.value)), Value: \(String(describing: snapshot.value))")
-                }
-            } else {
-                // Snapshot doesn't exist (null value) - matching Android "No message found"
-                print("⚠️ [chatView] No message found (snapshot doesn't exist)")
-            }
-        } withCancel: { error in
-            // Handle cancellation/error (matching Android onCancelled)
-            print("❌ [chatView] Firebase database error: \(error.localizedDescription)")
-        }
-        
-        // Verify listener was set up
-        if firebaseListenerHandle != nil {
-            print("✅ [chatView] Firebase listener set up successfully with handle: \(firebaseListenerHandle!)")
-            
-            // Also read the current value once to verify the path exists
-            database.child(chattingSocketPath).observeSingleEvent(of: .value) { snapshot in
-                if snapshot.exists() {
-                    print("🔵 [chatView] Initial value at path: \(String(describing: snapshot.value))")
-                } else {
-                    print("⚠️ [chatView] Path exists but has no value (this is normal if no messages yet)")
-                }
-            }
-        } else {
-            print("❌ [chatView] Failed to set up Firebase listener")
-        }
+        // #16h-1: ChatViewModel refreshes the list when the inbox brings something
+        // (no Firebase chattingSocket listener here any more)
+        _ = uid
     }
     
     private func removeChattingSocketListener() {
-        guard let handle = firebaseListenerHandle else { return }
-        
-        let database = Database.database().reference()
-        let chattingSocketPath = "\(Constant.chattingSocket)/\(Constant.SenderIdMy)"
-        
-        print("🔵 [chatView] Removing Firebase listener for path: \(chattingSocketPath)")
-        database.child(chattingSocketPath).removeObserver(withHandle: handle)
-        firebaseListenerHandle = nil
     }
     
     private func checkSessionStatus() {
@@ -562,7 +496,9 @@ struct chatView: View {
         }
         print("🟠 [chatView] checkSessionStatus request: \(url.absoluteString)")
         
-        URLSession.shared.dataTask(with: url) { data, response, error in
+        var request = URLRequest(url: url)
+        request.addEnclosureSession()
+        URLSession.shared.dataTask(with: request) { data, response, error in
             if let error = error {
                 print("🟠 [chatView] checkSessionStatus error: \(error.localizedDescription)")
                 return
@@ -850,7 +786,9 @@ struct chatView: View {
         var chat: UserActiveContactModel
         
         private var captionContent: (text: String, imageName: String?) {
-            if chat.message.isEmpty {
+            // The server keeps no message text (WhatsApp model): the preview comes from this phone.
+            let message = ChatSync.lastTextPreview(chat.uid) ?? chat.message
+            if message.isEmpty {
                 switch chat.dataType {
                 case "img":
                     return ("Photo", "gallery")
@@ -868,15 +806,15 @@ struct chatView: View {
                     return ("File", "documentsvg")
                 }
             } else {
-                if chat.dataType == "doc" && chat.message != "doc" {
-                    let fileName = chat.message
+                if chat.dataType == "doc" && message != "doc" {
+                    let fileName = message
                     if fileName.count > 25 {
                         return (String(fileName.prefix(25)) + "...", "documentsvg")
                     } else {
                         return (fileName, "documentsvg")
                     }
                 } else {
-                    let messageText = chat.message
+                    let messageText = message
                     if messageText.count > 25 {
                         return (String(messageText.prefix(25)) + "...", nil)
                     } else {

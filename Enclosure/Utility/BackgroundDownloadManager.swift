@@ -8,13 +8,12 @@
 import Foundation
 import UIKit
 import UserNotifications
-import FirebaseStorage
 import Photos
 
 class BackgroundDownloadManager: NSObject {
     static let shared = BackgroundDownloadManager()
     
-    private var activeDownloads: [String: Any] = [:] // Can hold both StorageDownloadTask and URLSessionDownloadTask
+    private var activeDownloads: [String: Any] = [:] // URLSessionDownloadTask per download
     private var downloadProgress: [String: Double] = [:]
     private var downloadNotifications: [String: String] = [:] // fileName -> notificationId
     private var progressObservations: [String: NSKeyValueObservation] = [:] // Retain KVO observations for HTTP downloads
@@ -67,102 +66,14 @@ class BackgroundDownloadManager: NSObject {
         // Show initial notification
         showDownloadNotification(fileName: fileName, progress: 0, isComplete: false)
         
-        // Download using Firebase Storage or HTTP
-        if imageUrl.hasPrefix("gs://") {
-            // Firebase Storage download
-            downloadFromFirebaseStorage(
-                imageUrl: imageUrl,
-                fileName: fileName,
-                destinationFile: destinationFile,
-                onProgress: onProgress,
-                onSuccess: onSuccess,
-                onFailure: onFailure
-            )
-        } else {
-            // HTTP/HTTPS download
-            downloadViaHTTP(
-                imageUrl: imageUrl,
-                fileName: fileName,
-                destinationFile: destinationFile,
-                onProgress: onProgress,
-                onSuccess: onSuccess,
-                onFailure: onFailure
-            )
-        }
-    }
-    
-    // Download from Firebase Storage
-    private func downloadFromFirebaseStorage(
-        imageUrl: String,
-        fileName: String,
-        destinationFile: URL,
-        onProgress: ((Double) -> Void)?,
-        onSuccess: (() -> Void)?,
-        onFailure: ((Error) -> Void)?
-    ) {
-        let storageRef = Storage.storage().reference(forURL: imageUrl)
-        let downloadTask = storageRef.write(toFile: destinationFile)
-        
-        // Store task (write(toFile:) returns StorageDownloadTask which is a subclass of StorageTask)
-        activeDownloads[fileName] = downloadTask
-        
-        // Track progress
-        _ = downloadTask.observe(.progress) { snapshot in
-            guard let progress = snapshot.progress else { return }
-            let totalBytes = Double(progress.totalUnitCount)
-            let downloadedBytes = Double(progress.completedUnitCount)
-            
-            if totalBytes > 0 {
-                let progressPercent = (downloadedBytes / totalBytes) * 100.0
-                self.downloadProgress[fileName] = progressPercent
-                
-                // Update notification
-                self.showDownloadNotification(fileName: fileName, progress: progressPercent, isComplete: false)
-                
-                // Call progress callback
-                DispatchQueue.main.async {
-                    onProgress?(progressPercent)
-                }
-            }
-        }
-        
-        // Handle success
-        downloadTask.observe(.success) { _ in
-            self.activeDownloads.removeValue(forKey: fileName)
-            self.downloadProgress.removeValue(forKey: fileName)
-            
-            // Remove notification when download completes
-            if let notificationId = self.downloadNotifications[fileName] {
-                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationId])
-                UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notificationId])
-                self.downloadNotifications.removeValue(forKey: fileName)
-                print("📱 [BackgroundDownload] Removed notification for completed download: \(fileName)")
-            }
-            
-            DispatchQueue.main.async {
-                onSuccess?()
-            }
-        }
-        
-        // Handle failure
-        downloadTask.observe(.failure) { snapshot in
-            self.activeDownloads.removeValue(forKey: fileName)
-            self.downloadProgress.removeValue(forKey: fileName)
-            
-            let error = snapshot.error ?? NSError(domain: "DownloadError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unknown error"])
-            
-            // Show error notification
-            self.showErrorNotification(fileName: fileName, error: error)
-            
-            // Remove notification ID after a delay
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                self.downloadNotifications.removeValue(forKey: fileName)
-            }
-            
-            DispatchQueue.main.async {
-                onFailure?(error)
-            }
-        }
+        downloadViaHTTP(
+            imageUrl: imageUrl,
+            fileName: fileName,
+            destinationFile: destinationFile,
+            onProgress: onProgress,
+            onSuccess: onSuccess,
+            onFailure: onFailure
+        )
     }
     
     // Download via HTTP/HTTPS
@@ -183,7 +94,9 @@ class BackgroundDownloadManager: NSObject {
         }
         
         // Create download task
-        let task = URLSession.shared.downloadTask(with: url) { tempURL, response, error in
+        let task = URLSession.shared.downloadTask(with: url) { tempURL, response, transportError in
+            // A 404/403 still "succeeds" at the transport level; don't save the error page as media.
+            let error = transportError ?? MediaLinkRefresher.httpError(response, url: url)
             if let error = error {
                 self.activeDownloads.removeValue(forKey: fileName)
                 self.downloadProgress.removeValue(forKey: fileName)
@@ -245,6 +158,8 @@ class BackgroundDownloadManager: NSObject {
                 
                 // Move file
                 try FileManager.default.moveItem(at: tempURL, to: destinationFile)
+                try MediaCrypto.decryptFileInPlace(destinationFile, link: imageUrl)   // #18e
+                MediaStorage.ackDownloaded(imageUrl)   // delete after delivery
                 
                 self.activeDownloads.removeValue(forKey: fileName)
                 self.downloadProgress.removeValue(forKey: fileName)
@@ -378,11 +293,6 @@ class BackgroundDownloadManager: NSObject {
         if let task = activeDownloads[fileName] {
             if let urlTask = task as? URLSessionDownloadTask {
                 urlTask.cancel()
-            } else {
-                // For Firebase Storage tasks, write(toFile:) returns StorageDownloadTask
-                // StorageTask base class doesn't expose cancel() method directly
-                // The download may continue in background but we'll stop tracking it
-                print("📱 [BackgroundDownload] Removing Firebase Storage download from tracking: \(fileName)")
             }
             activeDownloads.removeValue(forKey: fileName)
             downloadProgress.removeValue(forKey: fileName)
@@ -456,170 +366,15 @@ class BackgroundDownloadManager: NSObject {
         let tempDir = FileManager.default.temporaryDirectory
         let tempFile = tempDir.appendingPathComponent(fileName)
         
-        // Download using Firebase Storage or HTTP
-        if imageUrl.hasPrefix("gs://") {
-            // Firebase Storage download
-            downloadFromFirebaseStorageToPhotos(
-                imageUrl: imageUrl,
-                fileName: fileName,
-                tempFile: tempFile,
-                downloadKey: downloadKey,
-                onProgress: onProgress,
-                onSuccess: onSuccess,
-                onFailure: onFailure
-            )
-        } else {
-            // HTTP/HTTPS download
-            downloadViaHTTPToPhotos(
-                imageUrl: imageUrl,
-                fileName: fileName,
-                tempFile: tempFile,
-                downloadKey: downloadKey,
-                onProgress: onProgress,
-                onSuccess: onSuccess,
-                onFailure: onFailure
-            )
-        }
-    }
-    
-    // Download from Firebase Storage to Photos library
-    private func downloadFromFirebaseStorageToPhotos(
-        imageUrl: String,
-        fileName: String,
-        tempFile: URL,
-        downloadKey: String,
-        onProgress: ((Double) -> Void)?,
-        onSuccess: (() -> Void)?,
-        onFailure: ((Error) -> Void)?
-    ) {
-        let storageRef = Storage.storage().reference(forURL: imageUrl)
-        let downloadTask = storageRef.write(toFile: tempFile)
-        
-        // Store task
-        activeDownloads[downloadKey] = downloadTask
-        
-        // Track progress
-        _ = downloadTask.observe(.progress) { snapshot in
-            guard let progress = snapshot.progress else { return }
-            let totalBytes = Double(progress.totalUnitCount)
-            let downloadedBytes = Double(progress.completedUnitCount)
-            
-            if totalBytes > 0 {
-                let progressPercent = (downloadedBytes / totalBytes) * 100.0
-                self.downloadProgress[downloadKey] = progressPercent
-                
-                // Update notification
-                self.showDownloadNotification(fileName: fileName, progress: progressPercent, isComplete: false)
-                
-                // Call progress callback
-                DispatchQueue.main.async {
-                    onProgress?(progressPercent)
-                }
-            }
-        }
-        
-        // Handle success
-        downloadTask.observe(.success) { _ in
-            // Read downloaded file and save to Photos library
-            if let fileData = try? Data(contentsOf: tempFile) {
-                // Check if it's a video file
-                let isVideo = self.isVideoFile(fileName: fileName)
-                
-                if isVideo {
-                    // Save video to Photos library
-                    PhotosLibraryHelper.shared.saveVideoToPhotosLibrary(videoData: fileData, fileName: fileName) { success, error in
-                        self.activeDownloads.removeValue(forKey: downloadKey)
-                        self.downloadProgress.removeValue(forKey: downloadKey)
-                        
-                        // Remove notification when download completes
-                        if let notificationId = self.downloadNotifications[fileName] {
-                            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationId])
-                            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notificationId])
-                            self.downloadNotifications.removeValue(forKey: fileName)
-                            print("📱 [BackgroundDownload] Removed notification for completed Photos download: \(fileName)")
-                        }
-                        
-                        // Clean up temp file
-                        try? FileManager.default.removeItem(at: tempFile)
-                        
-                        DispatchQueue.main.async {
-                            if success {
-                                onSuccess?()
-                            } else {
-                                onFailure?(error ?? NSError(domain: "DownloadError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to save video to Photos library"]))
-                            }
-                        }
-                    }
-                } else {
-                    // Save image to Photos library
-                    PhotosLibraryHelper.shared.saveImageToPhotosLibrary(imageData: fileData, fileName: fileName) { success, error in
-                        if success {
-                            // Save to cache to track
-                            PhotosLibraryHelper.shared.saveToCache(fileName: fileName, imageData: fileData)
-                        }
-                        
-                        self.activeDownloads.removeValue(forKey: downloadKey)
-                        self.downloadProgress.removeValue(forKey: downloadKey)
-                        
-                        // Remove notification when download completes
-                        if let notificationId = self.downloadNotifications[fileName] {
-                            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationId])
-                            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notificationId])
-                            self.downloadNotifications.removeValue(forKey: fileName)
-                            print("📱 [BackgroundDownload] Removed notification for completed Photos download: \(fileName)")
-                        }
-                        
-                        // Clean up temp file
-                        try? FileManager.default.removeItem(at: tempFile)
-                        
-                        DispatchQueue.main.async {
-                            if success {
-                                onSuccess?()
-                            } else {
-                                onFailure?(error ?? NSError(domain: "DownloadError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to save to Photos library"]))
-                            }
-                        }
-                    }
-                }
-            } else {
-                self.activeDownloads.removeValue(forKey: downloadKey)
-                self.downloadProgress.removeValue(forKey: downloadKey)
-                
-                let error = NSError(domain: "DownloadError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to read downloaded file"])
-                self.showErrorNotification(fileName: fileName, error: error)
-                
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                    self.downloadNotifications.removeValue(forKey: fileName)
-                }
-                
-                DispatchQueue.main.async {
-                    onFailure?(error)
-                }
-            }
-        }
-        
-        // Handle failure
-        downloadTask.observe(.failure) { snapshot in
-            self.activeDownloads.removeValue(forKey: downloadKey)
-            self.downloadProgress.removeValue(forKey: downloadKey)
-            
-            let error = snapshot.error ?? NSError(domain: "DownloadError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unknown error"])
-            
-            // Show error notification
-            self.showErrorNotification(fileName: fileName, error: error)
-            
-            // Clean up temp file
-            try? FileManager.default.removeItem(at: tempFile)
-            
-            // Remove notification ID after a delay
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                self.downloadNotifications.removeValue(forKey: fileName)
-            }
-            
-            DispatchQueue.main.async {
-                onFailure?(error)
-            }
-        }
+        downloadViaHTTPToPhotos(
+            imageUrl: imageUrl,
+            fileName: fileName,
+            tempFile: tempFile,
+            downloadKey: downloadKey,
+            onProgress: onProgress,
+            onSuccess: onSuccess,
+            onFailure: onFailure
+        )
     }
     
     // Download via HTTP/HTTPS to Photos library
@@ -641,7 +396,9 @@ class BackgroundDownloadManager: NSObject {
         }
         
         // Create download task
-        let task = URLSession.shared.downloadTask(with: url) { tempURL, response, error in
+        let task = URLSession.shared.downloadTask(with: url) { tempURL, response, transportError in
+            // A 404/403 still "succeeds" at the transport level; don't save the error page as media.
+            let error = transportError ?? MediaLinkRefresher.httpError(response, url: url)
             if let error = error {
                 self.activeDownloads.removeValue(forKey: downloadKey)
                 self.downloadProgress.removeValue(forKey: downloadKey)
@@ -703,6 +460,8 @@ class BackgroundDownloadManager: NSObject {
                 
                 // Move file
                 try FileManager.default.moveItem(at: downloadedTempURL, to: tempFile)
+                try MediaCrypto.decryptFileInPlace(tempFile, link: imageUrl)   // #18e
+                MediaStorage.ackDownloaded(imageUrl)   // delete after delivery
                 
                 // Read file and save to Photos library
                 if let fileData = try? Data(contentsOf: tempFile) {

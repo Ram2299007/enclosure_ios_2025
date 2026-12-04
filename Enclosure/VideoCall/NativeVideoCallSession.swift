@@ -3,14 +3,13 @@
 //  Enclosure
 //
 //  Fully native WebRTC video call session.
-//  Uses NativeWebRTCManager + FirebaseSignalingService — same pattern as NativeVoiceCallSession.
+//  Uses NativeWebRTCManager + CallSignalingService — same pattern as NativeVoiceCallSession.
 //  No PeerJS, no WebView.
 //
 
 #if !targetEnvironment(simulator)
 import Foundation
 import WebRTC
-import FirebaseDatabase
 import AVFoundation
 import AVKit
 import UIKit
@@ -42,7 +41,7 @@ final class NativeVideoCallSession: ObservableObject {
     private let myPeerId: String
 
     private(set) var webRTCManager: NativeWebRTCManager?
-    private var signalingService: FirebaseSignalingService?
+    private var signalingService: CallSignalingService?
 
     private(set) var remoteVideoTrack: RTCVideoTrack?
     private var callTimer: Timer?
@@ -50,6 +49,7 @@ final class NativeVideoCallSession: ObservableObject {
 
     private var hasStarted = false
     private var isCallEnded = false
+    fileprivate var movedToGroup = false   // #19
     private var removeCallNotificationSent = false
     private var disconnectWorkItem: DispatchWorkItem?
     private var ringtonePlayer: AVAudioPlayer?
@@ -76,7 +76,21 @@ final class NativeVideoCallSession: ObservableObject {
 
     // MARK: - Start
 
+    private var declineToken: NSObjectProtocol?   // #16h-2: callee's decline through the realtime inbox
+
+    private func listenForDecline() {
+        guard payload.isSender else { return }
+        CallSignals.stop(declineToken)
+        declineToken = CallSignals.once(type: CallSignals.decline, video: true,
+                                        from: payload.receiverId, roomId: roomId) { [weak self] in
+            guard let self = self, !self.isCallConnected, !self.isCallEnded else { return }
+            NSLog("📞 [VideoSession] Callee declined")
+            self.endCall()
+        }
+    }
+
     func start() {
+        listenForDecline()
         guard !hasStarted else { return }
         hasStarted = true
 
@@ -179,7 +193,7 @@ final class NativeVideoCallSession: ObservableObject {
     // MARK: - Signaling Setup
 
     private func setupSignaling() {
-        let service = FirebaseSignalingService(
+        let service = CallSignalingService(
             roomId: roomId,
             myPeerId: myPeerId,
             myName: myName,
@@ -234,6 +248,7 @@ final class NativeVideoCallSession: ObservableObject {
     func endCall() {
         guard !isCallEnded else { return }
         isCallEnded = true
+        CallSignals.stop(declineToken)
         NSLog("📹 [VideoSession] ending call")
 
         // Dismiss UI immediately
@@ -257,7 +272,7 @@ final class NativeVideoCallSession: ObservableObject {
 
     // MARK: - Cleanup
 
-    private func performCleanup(removeRoom: Bool) {
+    fileprivate func performCleanup(removeRoom: Bool) {
         // Send removeVideoCallNotification for missed calls (sender, not connected).
         // Same pattern as voice calls — only when call ended without connecting.
         if isCallEnded && payload.isSender && !isCallConnected {
@@ -361,15 +376,12 @@ final class NativeVideoCallSession: ObservableObject {
         let receiverId = payload.receiverId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !receiverId.isEmpty else { return }
         removeCallNotificationSent = true
-        let ref = Database.database().reference().child("removeVideoCallNotification").child(receiverId).childByAutoId()
-        ref.setValue(ref.key ?? UUID().uuidString)
+        CallSignals.send(to: receiverId, type: CallSignals.cancel, video: true, roomId: roomId)   // #16h-2: through the realtime inbox
         NSLog("📤 [VideoSession] removeVideoCallNotification sent to \(receiverId)")
     }
 
     private func cleanupRemoveCallNotificationForSelf() {
-        let uid = myUid.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !uid.isEmpty else { return }
-        Database.database().reference().child("removeVideoCallNotification").child(uid).removeValue()
+        // #16h-2: nothing to clean up (cancel signals go through the realtime inbox)
     }
 
     private static func generateRoomId() -> String {
@@ -444,50 +456,67 @@ extension NativeVideoCallSession: NativeWebRTCManagerDelegate {
     }
 }
 
-// MARK: - FirebaseSignalingDelegate
+// MARK: - CallSignalingDelegate
 
-extension NativeVideoCallSession: FirebaseSignalingDelegate {
+// MARK: - #19 Group call: a third person in the room moves everyone to the SFU (WhatsApp style)
 
-    func signalingService(_ service: FirebaseSignalingService, peerJoined peerId: String, name: String, photo: String) {
+extension NativeVideoCallSession {
+    func signalingService(_ service: CallSignalingService, peerList others: [GroupCallPresence.Peer]) -> Bool {
+        if movedToGroup { return true }
+        guard others.count >= 2, !isCallEnded else { return false }
+        moveToGroupCall(others)
+        return true
+    }
+
+    private func moveToGroupCall(_ others: [GroupCallPresence.Peer]) {
+        movedToGroup = true
+        isCallEnded = true            // no endCall / missed-call paths from here on
+        NSLog("👥 [NativeVideoCallSession] \(others.count + 1) people in room: moving to the group call")
+        CallSignals.stop(declineToken)
+        signalingService?.detach()    // keep our place in the room; the group screen takes it over
+        signalingService = nil
+        if let uuid = CallKitManager.shared.getCallUUID(for: roomId) {
+            CallKitManager.shared.endCall(uuid: uuid, reason: .remoteEnded)
+        }
+        performCleanup(removeRoom: false)
+        shouldDismiss = true
+        GroupCallPresenter.start(callRoomId: roomId, myPeerId: myPeerId, video: true, others: others)
+    }
+}
+
+extension NativeVideoCallSession: CallSignalingDelegate {
+
+    func signalingService(_ service: CallSignalingService, peerJoined peerId: String, name: String, photo: String) {
         NSLog("👤 [VideoSession] Peer joined: \(peerId) (\(name))")
         DispatchQueue.main.async { [weak self] in
             self?.callerName = name
         }
         // Sender creates the offer immediately; receiver waits for it via didReceiveOffer.
-        // Fallback: if receiver doesn't get an offer within 3s, create one ourselves.
-        // This handles the case where the remote side's offer is lost due to Firebase timing.
         if payload.isSender {
             NSLog("📹 [VideoSession] Sender — creating offer for peer: \(peerId)")
             webRTCManager?.createOffer(forPeer: peerId)
         } else {
             NSLog("📹 [VideoSession] Receiver — waiting for offer from: \(peerId)")
-            // Fallback: if no offer received within 3 seconds, create our own offer
-            let fallbackPeerId = peerId
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
-                guard let self = self, !self.isCallConnected, !self.isCallEnded else { return }
-                // Only create fallback offer if no peer connection exists yet (no offer was processed)
-                guard !(self.webRTCManager?.hasPeerConnection(forPeer: fallbackPeerId) ?? true) else { return }
-                NSLog("⚠️ [VideoSession] No offer received in 3s — creating fallback offer for: \(fallbackPeerId)")
-                self.webRTCManager?.createOffer(forPeer: fallbackPeerId)
-            }
+            // No fallback offer: the signaling server holds the caller's offer until we get it,
+            // and a second offer from our side collided with it (glare; old WebRTC can't roll back).
         }
     }
 
-    func signalingService(_ service: FirebaseSignalingService, didReceiveOffer sdp: String, fromPeer peerId: String) {
+    func signalingService(_ service: CallSignalingService, didReceiveOffer sdp: String, fromPeer peerId: String) {
         NSLog("📨 [VideoSession] Received offer from: \(peerId)")
         webRTCManager?.handleRemoteOffer(sdp, fromPeer: peerId)
     }
 
-    func signalingService(_ service: FirebaseSignalingService, didReceiveAnswer sdp: String, fromPeer peerId: String) {
+    func signalingService(_ service: CallSignalingService, didReceiveAnswer sdp: String, fromPeer peerId: String) {
         NSLog("📨 [VideoSession] Received answer from: \(peerId)")
         webRTCManager?.handleRemoteAnswer(sdp, fromPeer: peerId)
     }
 
-    func signalingService(_ service: FirebaseSignalingService, didReceiveICECandidate candidate: [String: Any], fromPeer peerId: String) {
+    func signalingService(_ service: CallSignalingService, didReceiveICECandidate candidate: [String: Any], fromPeer peerId: String) {
         webRTCManager?.handleRemoteICECandidate(candidate, fromPeer: peerId)
     }
 
-    func signalingServicePeerCountDroppedToZero(_ service: FirebaseSignalingService) {
+    func signalingServicePeerCountDroppedToZero(_ service: CallSignalingService) {
         // If call was already connected via WebRTC, ignore Firebase peer count
         // (WebRTC connection is independent of Firebase peer entries)
         if isCallConnected {
@@ -500,14 +529,14 @@ extension NativeVideoCallSession: FirebaseSignalingDelegate {
         }
     }
 
-    func signalingServiceReceivedEndCall(_ service: FirebaseSignalingService, fromPeer peerId: String) {
+    func signalingServiceReceivedEndCall(_ service: CallSignalingService, fromPeer peerId: String) {
         NSLog("📹 [VideoSession] Received endCall from: \(peerId)")
         if !isCallEnded {
             DispatchQueue.main.async { [weak self] in self?.endCall() }
         }
     }
 
-    func signalingService(_ service: FirebaseSignalingService, remoteCameraStateChanged cameraOff: Bool, fromPeer peerId: String) {
+    func signalingService(_ service: CallSignalingService, remoteCameraStateChanged cameraOff: Bool, fromPeer peerId: String) {
         NSLog("📹 [VideoSession] Remote camera state changed: \(cameraOff ? "OFF" : "ON") from \(peerId)")
         DispatchQueue.main.async { [weak self] in
             self?.isRemoteCameraOff = cameraOff

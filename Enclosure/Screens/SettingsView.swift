@@ -13,6 +13,7 @@ struct SettingsView: View {
     // Blocked contacts count (loaded from API on appear)
     @State private var blockedCount: Int = 0
     @State private var navigateToBlockedContacts = false
+    @State private var navigateToChatBackup = false   // #12
     
     // Helper function to hide keyboard
     private func hideKeyboard() {
@@ -64,6 +65,9 @@ struct SettingsView: View {
         .navigationDestination(isPresented: $navigateToManageAccount) {
             ManageAccountView(newPhoneNumber: "")
         }
+        .navigationDestination(isPresented: $navigateToChatBackup) {
+            ChatBackupView()
+        }
         .navigationDestination(isPresented: $navigateToBlockedContacts) {
             BlockedContactsView(onCountChanged: { newCount in
                 blockedCount = newCount
@@ -108,6 +112,15 @@ struct SettingsView: View {
                 subtitle: "Privacy policy"
             ) {
                 handlePrivacyPolicy()
+            }
+
+            // #12 Chat backup (password-protected file)
+            AndroidSettingsItem(
+                icon: "icloud.and.arrow.up",
+                title: "Chat backup",
+                subtitle: "Back up or restore chats with a password"
+            ) {
+                navigateToChatBackup = true
             }
 
             // Delete Account — always visible top-level row (Guideline 5.1.1(v))

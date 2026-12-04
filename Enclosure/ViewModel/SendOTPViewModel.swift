@@ -108,6 +108,7 @@ class SendOTPViewModel: ObservableObject {
         }
 
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
 
@@ -142,6 +143,12 @@ class SendOTPViewModel: ObservableObject {
                         self.mobile_no = mobileNo
                         self.country_Code = cCode // (जर वेगवेगळे देश असतील तर योग्य व्हॅल्यू द्या)
                         self.isNavigating = true
+                    }
+                } else if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    // e.g. 451 "Coming soon for your country" when SMS can't reach that country yet
+                    let message = json["message"] as? String ?? "Could not send the code. Please try again."
+                    DispatchQueue.main.async {
+                        Constant.showToast(message: message)
                     }
                 }
             } catch {

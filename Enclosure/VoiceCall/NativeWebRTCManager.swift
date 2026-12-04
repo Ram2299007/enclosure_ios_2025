@@ -39,31 +39,16 @@ final class NativeWebRTCManager: NSObject {
     private let audioSession = AVAudioSession.sharedInstance()
     private var answerSetForPeer: Set<String> = []   // Guard: prevent duplicate answer processing
 
-    // ICE servers — public STUN servers used primarily for direct P2P connectivity.
-    // TURN relay is fallback ONLY when direct/STUN fails (symmetric NAT, firewall, network blockage).
-    // WebRTC ICE priority: host candidates > srflx (STUN) > relay (TURN)
-    private let iceServers: [RTCIceServer] = [
-        // Primary: our own STUN
-        RTCIceServer(urlStrings: [
-            "stun:turn.enclosuremessenger.com:3478"
-        ]),
-        // Fallback ONLY: TURN relay — used when direct P2P / STUN fails
-        // (e.g. symmetric NAT, corporate firewall, carrier-grade NAT)
-        RTCIceServer(
-            urlStrings: [
-                "turn:turn.enclosuremessenger.com:3478?transport=udp", // UDP
-                "turn:turn.enclosuremessenger.com:3478?transport=tcp", // TCP fallback
-                "turns:turn.enclosuremessenger.com:5349?transport=tcp" // TLS
-            ],
-            username: "efWBBHBEBKZEFW8XHM",
-            credential: "7Dn4xMUvLCGCnMBL"
-        )
-    ]
+    // ICE servers come from TurnCredentialsProvider (call-server API, cached, with a
+    // built-in fallback). STUN is used for direct P2P; TURN relay is fallback ONLY when
+    // direct/STUN fails. WebRTC ICE priority: host > srflx (STUN) > relay (TURN).
 
     // MARK: - Init
     /// isVideo: set true for video calls (uses .videoChat mode + speaker default)
     init(isVideo: Bool = false) {
         self.isVideoCall = isVideo
+        // Fetch TURN credentials while signaling runs, before any peer connection exists.
+        TurnCredentialsProvider.prefetch()
 
         // Tell WebRTC to use manual audio — required for CallKit integration.
         let rtcAudioSession = RTCAudioSession.sharedInstance()
@@ -224,7 +209,7 @@ final class NativeWebRTCManager: NSObject {
         }
 
         let config = RTCConfiguration()
-        config.iceServers = iceServers
+        config.iceServers = TurnCredentialsProvider.iceServers()
         // Note: GoogleWebRTC 1.0.136171 defaults to Plan B; Android M137 uses Unified Plan
         config.iceTransportPolicy = .all  // Use STUN/host first; TURN relay only as fallback
         config.continualGatheringPolicy = .gatherContinually
@@ -349,9 +334,11 @@ final class NativeWebRTCManager: NSObject {
             NSLog("⚠️ [NativeWebRTC] No peer connection for answer from: \(peerId)")
             return
         }
-        // Guard: only set answer once per peer (Firebase may deliver duplicates)
-        guard !answerSetForPeer.contains(peerId) else {
-            NSLog("⚠️ [NativeWebRTC] Ignoring duplicate answer from: \(peerId) — already set")
+        // An answer only fits while our offer is outstanding. This drops duplicates but still
+        // accepts the answer to an ICE-restart offer (a per-peer "answered once" flag used to
+        // throw those away, so a call could never recover after a network drop).
+        guard pc.signalingState == .haveLocalOffer, !answerSetForPeer.contains(peerId) else {
+            NSLog("⚠️ [NativeWebRTC] Ignoring answer from: \(peerId) (state \(pc.signalingState.rawValue))")
             return
         }
         answerSetForPeer.insert(peerId)
@@ -428,6 +415,7 @@ final class NativeWebRTCManager: NSObject {
         }
 
         NSLog("🔄 [NativeWebRTC] ICE restart for peer: \(peerId)")
+        answerSetForPeer.remove(peerId)   // a new offer is outstanding; its answer must be applied
         var mandatory = ["IceRestart": "true", "OfferToReceiveAudio": "true"]
         if localVideoTrack != nil { mandatory["OfferToReceiveVideo"] = "true" }
         let constraints = RTCMediaConstraints(mandatoryConstraints: mandatory, optionalConstraints: nil)
@@ -452,10 +440,71 @@ final class NativeWebRTCManager: NSObject {
         return peerConnections[peerId] != nil
     }
 
+    // MARK: - Relay video cap
+
+    /// Outgoing video cap while media goes through our TURN relay. Direct (P2P/STUN) calls
+    /// cost us nothing and stay uncapped. Capture is already 640x480, so relayed video is
+    /// 480p at about 0.5 Mbps. Same as Android RelayVideoCap.
+    static let relayMaxBitrateBps = 500_000
+    private var relayTimers: [String: Timer] = [:]
+    private var relayCapped: [String: Bool] = [:]
+
+    /// Checks now and every 10 s (ICE can move between direct and relay mid-call). Main thread.
+    func startRelayWatch(_ peerId: String) {
+        guard relayTimers[peerId] == nil, peerConnections[peerId] != nil else { return }
+        relayTimers[peerId] = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            self?.checkRelay(peerId)
+        }
+        checkRelay(peerId)
+    }
+
+    private func stopRelayWatch(_ peerId: String) {
+        relayTimers.removeValue(forKey: peerId)?.invalidate()
+        relayCapped.removeValue(forKey: peerId)
+    }
+
+    private func checkRelay(_ peerId: String) {
+        guard let pc = peerConnections[peerId] else { return stopRelayWatch(peerId) }
+        // GoogleWebRTC 1.0.136171 only has legacy stats.
+        pc.stats(for: nil, statsOutputLevel: .standard) { [weak self] reports in
+            let relay = NativeWebRTCManager.usesRelay(reports)
+            DispatchQueue.main.async {
+                guard let self = self, self.peerConnections[peerId] === pc,
+                      self.relayCapped[peerId] != relay else { return }
+                NativeWebRTCManager.applyVideoCap(pc, relay: relay)
+                self.relayCapped[peerId] = relay
+                NSLog(relay ? "🔗 [NativeWebRTC] Peer \(peerId) relayed via TURN: video capped at \(NativeWebRTCManager.relayMaxBitrateBps / 1000) kbps"
+                            : "🔗 [NativeWebRTC] Peer \(peerId) direct: video cap removed")
+            }
+        }
+    }
+
+    /// True when the active ICE candidate pair has a relay candidate on either side
+    /// (legacy stats: googCandidatePair with googActiveConnection == "true").
+    static func usesRelay(_ reports: [RTCLegacyStatsReport]) -> Bool {
+        for r in reports where r.type == "googCandidatePair" && r.values["googActiveConnection"] == "true" {
+            return r.values["googLocalCandidateType"] == "relay" || r.values["googRemoteCandidateType"] == "relay"
+        }
+        return false
+    }
+
+    /// Sets (relay) or clears (direct) the bitrate cap on every outgoing video encoding.
+    static func applyVideoCap(_ pc: RTCPeerConnection, relay: Bool) {
+        for sender in pc.senders where sender.track?.kind == kRTCMediaStreamTrackKindVideo {
+            let params = sender.parameters
+            guard !params.encodings.isEmpty else { continue }
+            for encoding in params.encodings {
+                encoding.maxBitrateBps = relay ? NSNumber(value: relayMaxBitrateBps) : nil
+            }
+            sender.parameters = params
+        }
+    }
+
     // MARK: - Cleanup
 
     func removePeer(_ peerId: String) {
         guard let pc = peerConnections[peerId] else { return }
+        stopRelayWatch(peerId)
         pc.close()
         peerConnections.removeValue(forKey: peerId)
         answerSetForPeer.remove(peerId)
@@ -464,6 +513,7 @@ final class NativeWebRTCManager: NSObject {
 
     func stopAll() {
         stopVideoCapture()
+        Array(relayTimers.keys).forEach { stopRelayWatch($0) }
         peerConnections.values.forEach { $0.close() }
         peerConnections.removeAll()
         delegateWrappers.removeAll()
@@ -528,6 +578,8 @@ private final class PeerConnectionDelegateWrapper: NSObject, RTCPeerConnectionDe
             }
             // Always report connect — needed for ICE restart reconnection
             manager?.delegate?.webRTCManager(manager!, didConnectPeer: peerId)
+            let id = peerId
+            DispatchQueue.main.async { [weak manager] in manager?.startRelayWatch(id) }
         case .disconnected:
             // Temporary disconnect — ICE restart may recover this
             // Reset connectedReported so reconnection can be reported

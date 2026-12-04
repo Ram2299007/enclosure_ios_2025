@@ -8,8 +8,6 @@
 import SwiftUI
 import Photos
 import PhotosUI
-import FirebaseDatabase
-import FirebaseStorage
 import QuartzCore
 import UIKit
 import AVFoundation
@@ -69,6 +67,10 @@ struct ChattingScreen: View {
     @State private var isPressed: Bool = false
     @State private var downArrowCount: Int = 0
     @State private var showDownArrowCount: Bool = false
+    @State private var lastShownMessageId: String? = nil   // newest message id we already handled (unseen counter)
+    @State private var unreadFirstId: String? = nil        // first unread message when the chat was opened ("N unread messages" band)
+    @State private var unreadBandCount: Int = 0
+    @State private var unreadMarkDone = false
     @State private var maxMessageLength: Int = 1000
     
     // Message list state
@@ -80,7 +82,7 @@ struct ChattingScreen: View {
     @State private var isLoading: Bool = false
     @State private var isLoadingMore: Bool = false // Track pagination loading state
     @State private var initialLoadDone: Bool = false
-    @State private var fullListenerAttached: Bool = false
+    /// #16g: the chat runs from the phone's history; no Firebase live listener.
     @State private var hasScrolledToBottom: Bool = false // Track if we've scrolled to bottom initially
     @State private var initiallyLoadedMessageIds: Set<String> = [] // Track message IDs loaded in initial fetch
     @State private var oldestInitialTimestamp: TimeInterval = 0 // Track oldest timestamp from initial load
@@ -96,8 +98,6 @@ struct ChattingScreen: View {
     @State private var hasPerformedInitialScroll: Bool = false // Track if initial scroll has been performed
     @State private var pendingInitialScrollId: String? = nil // Message ID to scroll to once ready
     @State private var allowAnimatedScroll: Bool = false // Enable animated scrolls after initial scroll completes
-    @State private var firebaseListenerHandle: DatabaseHandle?
-    @State private var firebaseChildListenerHandle: DatabaseHandle?
     @State private var scrollViewProxy: ScrollViewProxy? = nil // Hold proxy for manual scrolls (down arrow)
     @State private var showScrollDownButton: Bool = false // Show when user is away from bottom
     @State private var isLastItemVisible: Bool = false // Track if last message is visible (matching Android)
@@ -112,15 +112,11 @@ struct ChattingScreen: View {
     @State private var emojiReactionsMessage: ChatMessage? = nil
     @State private var emojiReactionsList: [EmojiModel] = []
     @State private var isLoadingEmojiReactions: Bool = false
-    @State private var emojiReactionsListenerHandle: DatabaseHandle?
     
     // Typing indicator state (matching Android)
     @State private var isTyping: Bool = false
     @State private var typingRunnable: DispatchWorkItem? = nil
-    @State private var typingListenerHandle: DatabaseHandle? = nil
-    @State private var typingRef: DatabaseReference? = nil
-    @State private var typingListenerHandle2: DatabaseHandle? = nil // Alternative room listener
-    @State private var typingRef2: DatabaseReference? = nil // Alternative room reference
+    @State private var typingChannel: TypingChannel? = nil   // "typing..." over our WebSocket server
     
     // MARK: - Errors
     private enum MultiImageUploadError: Error {
@@ -206,6 +202,8 @@ struct ChattingScreen: View {
     @State private var showClearChatDialog: Bool = false
     @State private var showBlockUserDialog: Bool = false
     @State private var navigateToUserInfo: Bool = false
+    @State private var keyChanged: Bool = false // #18f-2 security code changed notice
+    @State private var showSafetyNumber: Bool = false
     @State private var showTotalMsgLimit: Bool = false
     
     // Unique dates tracking (matching Android uniqueDates Set)
@@ -235,6 +233,8 @@ struct ChattingScreen: View {
                 .onAppear {
                     // Mark chat screen active for this receiver (matching Android chattingScreen.isChatScreenActive / isChatScreenActiveUid) to suppress FCM chat notifications
                     FirebaseManager.shared.chatScreenActiveUid = contact.uid
+                    keyChanged = KeyChangeNotice.changed(contact.uid)
+                    KeyChangeNotice.refresh(contact.uid) { keyChanged = $0 }
                     // Store selected user's device_type so notification sends original value
                     ChatCacheManager.shared.upsertContact(contact)
                     print("[NOTIF_RECEIVER_DEVICE] on_appear receiver_uid=\(contact.uid) full_name=\(contact.fullName) device_type=\(contact.deviceType)")
@@ -284,6 +284,24 @@ struct ChattingScreen: View {
                     messageListView
                         .contentShape(Rectangle()) // Ensure entire area is tappable
                         .allowsHitTesting(true) // Ensure ScrollView can receive touches
+
+                    if keyChanged {
+                        Button {
+                            KeyChangeNotice.clear(contact.uid)
+                            keyChanged = false
+                            showSafetyNumber = true
+                        } label: {
+                            Text("🔒 Your security code with \(contact.fullName) changed. Tap to verify.")
+                                .font(.custom("Inter18pt-Regular", size: 13))
+                                .foregroundColor(Color(hex: "#3A3000"))
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .padding(10)
+                                .background(Color(hex: "#FFF3C4"))
+                        }
+                        .buttonStyle(.plain)
+                        .zIndex(10)
+                    }
                     
                     // Block card view (matching Android cardview below datelyt)
                     // Show when user is NOT blocked AND contact is NOT saved (upper container with Add and Block)
@@ -379,6 +397,9 @@ struct ChattingScreen: View {
                     }
                 )
             }
+        }
+        .sheet(isPresented: $showSafetyNumber) {
+            SafetyNumberView(peerUid: contact.uid, peerName: contact.fullName)
         }
         .sheet(isPresented: $showEmojiReactionsSheet) {
             emojiReactionsBottomSheet
@@ -777,6 +798,9 @@ struct ChattingScreen: View {
                 wasGalleryPickerOpenBeforeCamera = false
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .inboxUpdated)) { note in
+            applyInboxUpdate(note.userInfo)
+        }
         .onAppear {
             // Get receiverRoom (matching Android: receiverUid + uid)
             let receiverUid = contact.uid
@@ -937,17 +961,10 @@ struct ChattingScreen: View {
     
     // MARK: - Check if message exists in Firebase room
     private func checkMessageInFirebase(room: String, targetModelId: String, completion: @escaping (Bool) -> Void) {
-        let database = Database.database().reference()
-        let chatPath = "\(Constant.CHAT)/\(room)"
-        
-        database.child(chatPath).child(targetModelId).observeSingleEvent(of: .value) { snapshot in
-            let exists = snapshot.exists()
-            print("📱 [checkMessageInFirebase] Room: \(room), ModelId: \(targetModelId), Exists: \(exists)")
-            completion(exists)
-        } withCancel: { error in
-            print("🚫 [checkMessageInFirebase] Error checking room \(room): \(error.localizedDescription)")
-            completion(false)
-        }
+        // #16g-2: the history lives on the phone (no Firebase copy any more)
+        let exists = LocalMessageStore.shared.getMessage(chatUid: contact.uid, modelId: targetModelId) != nil
+        print("📱 [checkMessageInFirebase] Room: \(room), ModelId: \(targetModelId), on phone: \(exists)")
+        completion(exists)
     }
     
     // MARK: - Header View
@@ -1227,6 +1244,18 @@ struct ChattingScreen: View {
                                     },
                                     isLastMessage: index == (isSearching ? filteredMessages.count : messages.count) - 1
                                 )
+                                    .padding(.top, message.id == unreadFirstId ? 40 : 0)
+                                    .overlay(alignment: .top) {
+                                        if message.id == unreadFirstId {
+                                            Text(unreadBandCount == 1 ? "1 unread message" : "\(unreadBandCount) unread messages")
+                                                .font(.custom("Inter18pt-Medium", size: 13))
+                                                .foregroundColor(Color(hex: Constant.themeColor))
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 6)
+                                                .background(Color(hex: Constant.themeColor).opacity(0.12))
+                                                .padding(.top, 4)
+                                        }
+                                    }
                                     .id(message.id)
                                     .onAppear {
                                         // Optimize: Only handle visibility for last item to reduce overhead
@@ -1293,7 +1322,13 @@ struct ChattingScreen: View {
                     hasPerformedInitialScroll = true
                     hasScrolledToBottom = true
                     isInitialScrollInProgress = true
-                    scrollToBottom(animated: false)
+                    if let firstUnread = markFirstUnread() {
+                        // WhatsApp style: open at the "N unread messages" band, not at the very bottom
+                        proxy.scrollTo(firstUnread, anchor: .top)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { proxy.scrollTo(firstUnread, anchor: .top) }
+                    } else {
+                        scrollToBottom(animated: false)
+                    }
                     isInitialScrollInProgress = false
                     initialScrollCompletedTime = Date()
                     allowAnimatedScroll = true
@@ -1322,7 +1357,21 @@ struct ChattingScreen: View {
                         return
                     }
                     
-                    // For new incoming messages after initial scroll
+                    // WhatsApp style: only a NEW last message counts (older pages are prepended), and it
+                    // is followed only when the user is at the bottom or sent it. Scrolled up, the user
+                    // stays where they are and the down button shows how many came in.
+                    let previousLastId = self.lastShownMessageId
+                    self.lastShownMessageId = lastMessage.id
+                    let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+                    let isNewAtEnd = previousLastId != nil && previousLastId != lastMessage.id
+                    if isNewAtEnd && self.hasPerformedInitialScroll && !self.isLastItemVisible && lastMessage.uid != myUid {
+                        let fresh = self.messages.reversed().prefix { $0.id != previousLastId }
+                            .filter { $0.uid != myUid }.count
+                        self.downArrowCount += max(1, fresh)
+                        self.showDownArrowCount = true
+                        self.showScrollDownButton = true
+                        return
+                    }
                     // Use async to avoid blocking main thread during scroll
                     DispatchQueue.main.async {
                         if self.hasScrolledToBottom && !self.isInitialScrollInProgress && self.hasPerformedInitialScroll {
@@ -1484,6 +1533,8 @@ struct ChattingScreen: View {
             
             // Scroll to the last message if available
             scrollToBottom(animated: allowAnimatedScroll)
+            downArrowCount = 0
+            showDownArrowCount = false
         }) {
             ZStack {
                 // Liquid glass background
@@ -1502,12 +1553,18 @@ struct ChattingScreen: View {
                         .frame(width: 22, height: 22)
                         .foregroundColor(Color(hex: Constant.themeColor)) // apply theme tint
 
-                    // Count text - hidden by default (visibility="gone")
-                    if showDownArrowCount {
-                        Text("\(downArrowCount)")
-                            .font(.custom("Inter18pt-Bold", size: 11))
-                            .foregroundColor(Color("blue"))
-                    }
+                }
+            }
+            // Unseen messages that came while scrolled up (WhatsApp style badge on top)
+            .overlay(alignment: .top) {
+                if showDownArrowCount && downArrowCount > 0 {
+                    Text(downArrowCount > 99 ? "99+" : "\(downArrowCount)")
+                        .font(.custom("Inter18pt-Bold", size: 11))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(Capsule().fill(Color(hex: Constant.themeColor)))
+                        .offset(y: -12)
                 }
             }
         }
@@ -1691,7 +1748,8 @@ struct ChattingScreen: View {
                             .scaleEffect(sendButtonScale)
                         }
                         .simultaneousGesture(
-                            LongPressGesture(minimumDuration: 0.1)
+                            // Hold (not a tap) to record; 0.1 s turned ordinary taps into recordings.
+                            LongPressGesture(minimumDuration: 0.4)
                                 .onEnded { _ in
                                     handleSendButtonLongPress()
                                 }
@@ -1920,17 +1978,10 @@ struct ChattingScreen: View {
                     HStack(spacing: 12) {
                         // Image thumbnail for img/video (matching Android imgcardview - 35dp)
                         if (replyDataType == Constant.img || replyDataType == Constant.video), let imageUrl = replyImageUrl, !imageUrl.isEmpty {
-                            AsyncImage(url: URL(string: imageUrl)) { phase in
-                                switch phase {
-                                case .success(let image):
-                                    image
-                                        .resizable()
-                                        .scaledToFill()
-                                case .failure(_), .empty:
-                                    Color.gray.opacity(0.3)
-                                @unknown default:
-                                    Color.gray.opacity(0.3)
-                                }
+                            CachedAsyncImage(url: URL(string: imageUrl)) { image in   // #18e: opens encrypted media
+                                image.resizable().scaledToFill()
+                            } placeholder: {
+                                Color.gray.opacity(0.3)
                             }
                             .frame(width: 35, height: 35) // 35dp x 35dp
                             .clipShape(RoundedRectangle(cornerRadius: 20)) // cardCornerRadius="20dp"
@@ -2580,7 +2631,7 @@ struct ChattingScreen: View {
                 )
                 let sleepKey = UserDefaults.standard.string(forKey: Constant.sleepKey) ?? ""
                 guard sleepKey != Constant.sleepKey,
-                      !contact.fToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                      !contact.uid.isEmpty else { return }   // #20: push by uid (no tokens in the app)
                 // ✅ Pass real VoIP token so APNs push reaches iOS receiver instantly via CallKit
                 MessageUploadService.shared.sendVoiceCallNotification(
                     receiverToken: contact.fToken,
@@ -2634,7 +2685,7 @@ struct ChattingScreen: View {
                     )
                     let sleepKey = UserDefaults.standard.string(forKey: Constant.sleepKey) ?? ""
                     guard sleepKey != Constant.sleepKey,
-                          !contact.fToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                          !contact.uid.isEmpty else { return }   // #20: push by uid (no tokens in the app)
                     // ✅ Pass real VoIP token so APNs push reaches iOS receiver instantly via CallKit
                     MessageUploadService.shared.sendVideoCallNotification(
                         receiverToken: contact.fToken,
@@ -2650,9 +2701,7 @@ struct ChattingScreen: View {
     }
 
     private func generateChatRoomId() -> String {
-        let timestamp = Int(Date().timeIntervalSince1970 * 1000)
-        let random = Int.random(in: 1000...9999)
-        return "\(timestamp)\(random)"
+        CallRoomId.make()
     }
 
     // MARK: - Helper Functions
@@ -2725,6 +2774,7 @@ struct ChattingScreen: View {
         }
         
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         
@@ -2797,69 +2847,17 @@ struct ChattingScreen: View {
     
     // MARK: - Search Messages (matching Android searchMessages function)
     private func searchMessages(query: String) {
-        let receiverRoom = getReceiverRoom()
-        let database = Database.database().reference()
-        let chatRef = database.child(Constant.CHAT).child(receiverRoom)
-        
-        print("🔍 [SEARCH] Searching for: '\(query)' in room: \(receiverRoom)")
-        
-        // Query all messages once (matching Android addListenerForSingleValueEvent)
-        chatRef.observeSingleEvent(of: .value) { snapshot in
-            var foundMessages: [ChatMessage] = []
-            
-            guard snapshot.exists() else {
-                print("🔍 [SEARCH] No messages found in room")
-                DispatchQueue.main.async {
-                    self.filteredMessages = []
-                }
-                return
-            }
-            
-            // Iterate through all messages
-            for child in snapshot.children {
-                guard let childSnapshot = child as? DataSnapshot else { continue }
-                let childKey = childSnapshot.key
-                
-                // Skip typing indicator node (matching Android)
-                if childKey == "typing" {
-                    print("🔍 [SEARCH] Skipping typing indicator node")
-                    continue
-                }
-                
-                // Skip invalid keys (matching Android)
-                if childKey.count <= 1 || childKey == ":" {
-                    print("🔍 [SEARCH] Skipping invalid key: \(childKey)")
-                    continue
-                }
-                
-                // Parse message from snapshot
-                guard let messageDict = childSnapshot.value as? [String: Any] else { continue }
-                
-                // Get message text
-                if let messageText = messageDict["message"] as? String,
-                   !messageText.isEmpty {
-                    // Check if message contains query (case-insensitive matching Android)
-                    if messageText.lowercased().contains(query.lowercased()) {
-                        // Convert to ChatMessage using existing parser
-                        if let chatMessage = self.parseMessageFromDict(messageDict, messageId: childKey) {
-                            foundMessages.append(chatMessage)
-                        }
-                    }
-                }
-            }
-            
-            // Update filtered messages on main thread
-            DispatchQueue.main.async {
-                // Sort by timestamp (newest first)
-                self.filteredMessages = foundMessages.sorted { $0.timestamp > $1.timestamp }
-                print("🔍 [SEARCH] Found \(self.filteredMessages.count) messages matching '\(query)'")
-            }
-        } withCancel: { error in
-            print("🚫 [SEARCH] Error searching messages: \(error.localizedDescription)")
-            DispatchQueue.main.async {
-                self.filteredMessages = []
-            }
+        // #16g-2: searches the phone's own history (no Firebase copy any more)
+        let q = query.lowercased()
+        var foundMessages: [ChatMessage] = []
+        for row in LocalMessageStore.shared.page(chatUid: contact.uid, limit: 100000) {
+            guard let text = row["message"] as? String, !text.isEmpty, text.lowercased().contains(q),
+                  let id = row["modelId"] as? String,
+                  let chatMessage = Self.parseMessageFromDict(row, messageId: id) else { continue }
+            foundMessages.append(chatMessage)
         }
+        filteredMessages = foundMessages.sorted { $0.timestamp > $1.timestamp }
+        print("🔍 [SEARCH] Found \(filteredMessages.count) messages matching '\(query)'")
     }
     
     // MARK: - Handle Emoji Search Text Changed (matching Android TextWatcher)
@@ -3032,304 +3030,47 @@ struct ChattingScreen: View {
         print("📱 [fetchMessages] Fetching messages for room: \(receiverRoom)")
         
         if !initialLoadDone {
-            // 🔹 Phase 1: Load last 10 messages ordered by timestamp (matching Android)
-            print("📱 [fetchMessages] Phase 1: Initial load (last 10 messages by timestamp).")
-            
-            let database = Database.database().reference()
-            let chatPath = "\(Constant.CHAT)/\(receiverRoom)"
-            database.child(chatPath).keepSynced(true)
-            
-            let limitedQuery = database.child(chatPath)
-                .queryOrdered(byChild: "timestamp")
-                .queryLimited(toLast: 10)
-            
-            limitedQuery.observeSingleEvent(of: .value) { snapshot in
-                print("📱 [fetchMessages] Fetched initial data: \(snapshot.childrenCount) messages.")
-                
-                var tempList: [ChatMessage] = []
-                
-                guard let children = snapshot.children.allObjects as? [DataSnapshot] else {
-                    print("⚠️ [fetchMessages] No children found")
-                    DispatchQueue.main.async {
-                        self.isLoading = false
-                        self.initialLoadDone = true
-                        self.updateEmptyState(isEmpty: tempList.isEmpty)
-                        listener?()
-                    }
-                    return
-                }
-                
-                for child in children {
-                    let childKey = child.key
-                    
-                    // Skip typing indicator node - it's not a message (matching Android)
-                    if childKey == "typing" {
-                        print("📱 [fetchMessages] Skipping typing indicator node")
-                        continue
-                    }
-                    
-                    // Skip invalid keys (matching Android)
-                    if childKey.count <= 1 || childKey == ":" {
-                        print("📱 [fetchMessages] Skipping invalid key: \(childKey)")
-                        continue
-                    }
-                    
-                    do {
-                        // Parse message from Firebase snapshot (matching Android child.getValue(messageModel.class))
-                        if let messageDict = child.value as? [String: Any] {
-                            if let model = self.parseMessageFromDict(messageDict, messageId: childKey) {
-                                // Add Text, Image, Video, Document, and Contact datatype messages
-                                if model.dataType == Constant.Text || model.dataType == Constant.img || model.dataType == Constant.video || model.dataType == Constant.doc || model.dataType == Constant.contact || model.dataType == Constant.voiceAudio {
-                                    tempList.append(model)
-                                }
-                            }
-                        }
-                    } catch {
-                        print("🚫 [fetchMessages] Error parsing message for key: \(childKey), error: \(error.localizedDescription)")
-                        continue
-                    }
-                }
-                
-                // Sort by timestamp (matching Android Collections.sort)
-                tempList.sort { $0.timestamp < $1.timestamp }
-                
-                // Store message IDs from initial load to prevent duplicates when listener attaches
-                let initialMessageIds = Set(tempList.map { $0.id })
-                
-                // Get oldest timestamp from initial load (to skip older messages from listener)
-                let oldestTimestamp = tempList.first?.timestamp ?? 0
-                
-                // 🔹 Directly update messages array (matching Android chatAdapter.setMessages)
-                DispatchQueue.main.async {
-                    print("📱 [fetchMessages] Updating messages array with \(tempList.count) messages")
-                    self.messages = tempList
-                    
-                    // Store initially loaded message IDs to prevent duplicates
-                    self.initiallyLoadedMessageIds = initialMessageIds
-                    self.oldestInitialTimestamp = oldestTimestamp
-                    // Set lastTimestamp for pagination (oldest message timestamp)
-                    self.lastTimestamp = oldestTimestamp
-                    print("📱 [fetchMessages] Stored \(initialMessageIds.count) initial message IDs to prevent duplicates")
-                    print("📱 [fetchMessages] Oldest initial timestamp: \(oldestTimestamp)")
-                    
-                    // Update unique dates
-                    for message in tempList {
-                        if let date = message.currentDate {
-                            self.uniqueDates.insert(date)
-                        }
-                    }
-                    
-                    // Auto scroll to bottom ONLY on first time onCreate (matching Android)
-                    if shouldScrollToLast && !tempList.isEmpty {
-                        // Scroll will be handled by ScrollViewReader in messageListView
-                    }
-                    
-                    self.updateEmptyState(isEmpty: tempList.isEmpty)
-                    print("📱 [fetchMessages] \(tempList.isEmpty ? "Message list is empty after fetch, showing valuable view" : "Messages found, hiding valuable view")")
-                    
-                    self.isLoading = false
-                    self.initialLoadDone = true
-                    
-                    // 🔁 Attach continuous listener after a delay (matching Android Handler.postDelayed)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        self.attachFullListener(receiverRoom: receiverRoom)
-                    }
-                    
-                    listener?()
-                }
-            } withCancel: { error in
-                self.isLoading = false
-                DispatchQueue.main.async {
-                    self.updateEmptyState(isEmpty: self.messages.isEmpty)
-                }
-                print("🚫 [fetchMessages] Error fetching initial messages: \(error.localizedDescription)")
-                
-                // Don't show toast for network errors to avoid spam (matching Android)
-                // Check if it's a network error by checking error domain
-                let nsError = error as NSError
-                let isNetworkError = nsError.domain == NSURLErrorDomain &&
-                                    (nsError.code == NSURLErrorNotConnectedToInternet ||
-                                     nsError.code == NSURLErrorNetworkConnectionLost ||
-                                     nsError.code == NSURLErrorTimedOut)
-                
-                if !isNetworkError {
-                    DispatchQueue.main.async {
-                        Constant.showToast(message: "Error loading messages: \(error.localizedDescription)")
-                    }
-                }
-                listener?()
-            }
-        } else {
-            // Already loaded once, just make sure full listener is attached (matching Android)
-            print("📱 [fetchMessages] Phase 2: Full listener already attached.")
-            // 🚀 ALWAYS ATTACH LISTENER FOR REAL-TIME MESSAGES
-            attachFullListener(receiverRoom: receiverRoom)
-            listener?()
+            // #16g: the chat runs only from the phone (new messages come through the inbox)
+            showLocalFirstPage(loadLocalMessages(), receiverRoom: receiverRoom, listener: listener)
+            return
         }
-    }
-    
-    /// Attach full listener for real-time message updates (matching Android attachFullListener)
-    private func attachFullListener(receiverRoom: String) {
-        if fullListenerAttached {
-            print("📱 [attachFullListener] Full listener already attached, skipping.")
-            return // Prevent duplicate listeners
-        }
-        
-        print("📱 [attachFullListener] 🚀 Attaching full listener to room: \(receiverRoom)")
-        fullListenerAttached = true
-        
-        let database = Database.database().reference()
-        let chatPath = "\(Constant.CHAT)/\(receiverRoom)"
-        database.child(chatPath).keepSynced(true)
-        
-        let fullQuery = database.child(chatPath)
-            .queryOrdered(byChild: "timestamp")
-        
-        // Listen for child added events (matching Android addChildEventListener.onChildAdded)
-        firebaseChildListenerHandle = fullQuery.observe(.childAdded) { snapshot in
-            print("📱 [onChildAdded] 🚀 REAL-TIME: Child added with key: \(snapshot.key)")
-            self.handleChildAdded(snapshot: snapshot, receiverRoom: receiverRoom)
-        }
-        
-        // Listen for child changed events (matching Android onChildChanged)
-        fullQuery.observe(.childChanged) { snapshot in
-            let changedKey = snapshot.key
-            
-            // Skip typing indicator node (matching Android)
-            if changedKey == "typing" {
-                print("📱 [onChildChanged] Skipping typing indicator node")
-                return
-            }
-            
-            if let messageDict = snapshot.value as? [String: Any],
-               let updatedModel = self.parseMessageFromDict(messageDict, messageId: changedKey) {
-                
-                // Handle Text, Image, Video, Document, and Contact datatype messages
-                if updatedModel.dataType == Constant.Text || updatedModel.dataType == Constant.img || updatedModel.dataType == Constant.video || updatedModel.dataType == Constant.doc || updatedModel.dataType == Constant.contact || updatedModel.dataType == Constant.voiceAudio {
-                    // Find and update existing message (matching Android)
-                    if let index = self.messages.firstIndex(where: { $0.id == changedKey }) {
-                        let oldModel = self.messages[index]
-                        
-                        // Check if message actually changed (matching Android)
-                        let isChanged = oldModel.message != updatedModel.message ||
-                                      oldModel.emojiCount != updatedModel.emojiCount ||
-                                      oldModel.emojiModel != updatedModel.emojiModel ||
-                                      oldModel.timestamp != updatedModel.timestamp ||
-                                      oldModel.document != updatedModel.document ||
-                                      oldModel.receiverLoader != updatedModel.receiverLoader // Check receiverLoader changes
-                        
-                        if isChanged {
-                            DispatchQueue.main.async {
-                                self.messages[index] = updatedModel
-                                
-                                // Log receiverLoader changes (progress bar visibility)
-                                if oldModel.receiverLoader != updatedModel.receiverLoader {
-                                    print("📱 [onChildChanged] receiverLoader changed from \(oldModel.receiverLoader) to \(updatedModel.receiverLoader) for message: \(changedKey)")
-                                    if updatedModel.receiverLoader == 1 {
-                                        print("✅ [ProgressBar] ✅ Progress bar HIDDEN - message confirmed in Firebase (receiverLoader: 0 → 1)")
-                                    } else if updatedModel.receiverLoader == 0 {
-                                        print("🔍 [ProgressBar] ⚠️ Progress bar SHOWN - message is pending (receiverLoader: \(oldModel.receiverLoader) → 0)")
-                                    }
-                                }
-                                
-                                print("📱 [onChildChanged] Message updated for key: \(changedKey)")
-                            }
-                        } else {
-                            print("📱 [onChildChanged] No meaningful change → update skipped: \(changedKey)")
-                        }
-                    }
-                }
-            }
-        }
-        
-        // Listen for child removed events (matching Android onChildRemoved)
-        fullQuery.observe(.childRemoved) { snapshot in
-            print("📱 [onChildRemoved] Child removed with key: \(snapshot.key)")
-            self.handleChildRemoved(snapshot: snapshot)
-        }
-        
-        // Add typing indicator listener (matching Android setupTypingListener)
-        setupTypingIndicatorListener(receiverRoom: receiverRoom)
+        isLoading = false
+        listener?()
     }
     
     /// Setup typing indicator listener (matching Android setupTypingListener)
     private func setupTypingIndicatorListener(receiverRoom: String) {
-        let database = Database.database().reference()
+        typingChannel?.stop()
         let receiverUid = contact.uid
         let senderId = Constant.SenderIdMy
-        
-        // Check both possible room combinations (matching Android behavior)
-        // Room 1: receiverUid + senderId (where sender saves typing indicator)
-        // Room 2: senderId + receiverUid (alternative room)
-        let room1 = receiverUid + senderId
-        let room2 = senderId + receiverUid
-        
-        print("🔍 [TypingIndicator] Setting up listener for rooms:")
-        print("   Room 1: \(room1)")
-        print("   Room 2: \(room2)")
-        print("   Current receiverRoom: \(receiverRoom)")
-        
-        // Listen to the room where the sender saves typing (receiverUid + senderId)
-        // This is the room where messages from sender to receiver are stored
-        let typingPath = "\(Constant.CHAT)/\(room1)/typing"
-        
-        typingRef = database.child(typingPath)
-        
-        // Listen for typing indicator changes
-        typingListenerHandle = typingRef?.observe(.value) { snapshot in
-            print("🔔 [TypingIndicator] Listener triggered - exists: \(snapshot.exists())")
-            if snapshot.exists(), let typingDict = snapshot.value as? [String: Any] {
-                print("📥 [TypingIndicator] Received typing data: \(typingDict.keys)")
-                // Parse typing indicator message
-                if let typingMessage = self.parseMessageFromDict(typingDict, messageId: "typing") {
-                    print("✅ [TypingIndicator] Parsed typing message - uid: \(typingMessage.uid), my uid: \(Constant.SenderIdMy)")
-                    // Only show typing indicator if it's from the other user (not ourselves)
-                    if typingMessage.uid != Constant.SenderIdMy {
-                        print("✅ [TypingIndicator] Adding typing indicator to message list")
-                        DispatchQueue.main.async {
-                            self.addTypingIndicatorToMessageList(typingMessage: typingMessage)
-                        }
-                    } else {
-                        print("⚠️ [TypingIndicator] Ignoring typing indicator from self")
-                    }
-                } else {
-                    print("🚫 [TypingIndicator] Failed to parse typing message from dict")
-                }
+        guard !receiverUid.isEmpty, !senderId.isEmpty else { return }
+        let myName = UserDefaults.standard.string(forKey: Constant.full_name) ?? ""
+        let channel = TypingChannel(myUid: senderId, myName: myName, otherUid: receiverUid) { uid, name, typing in
+            if typing {
+                self.addTypingIndicatorToMessageList(typingMessage: self.makeTypingMessage(uid: uid, name: name))
             } else {
-                // Typing indicator removed - remove from message list
-                print("🗑️ [TypingIndicator] Typing indicator removed from Firebase")
-                DispatchQueue.main.async {
-                    self.removeTypingIndicatorFromMessageList()
-                }
+                self.removeTypingIndicatorFromMessageList()
             }
         }
-        
-        print("✅ [TypingIndicator] Listener setup complete for path: \(typingPath)")
-        
-        // Also listen to alternative room path (in case messages are stored there)
-        let typingPath2 = "\(Constant.CHAT)/\(room2)/typing"
-        typingRef2 = database.child(typingPath2)
-        
-        typingListenerHandle2 = typingRef2?.observe(.value) { snapshot in
-            print("🔔 [TypingIndicator] Alternative listener triggered - exists: \(snapshot.exists())")
-            if snapshot.exists(), let typingDict = snapshot.value as? [String: Any] {
-                print("📥 [TypingIndicator] Received typing data from alternative room: \(typingDict.keys)")
-                if let typingMessage = self.parseMessageFromDict(typingDict, messageId: "typing") {
-                    if typingMessage.uid != Constant.SenderIdMy {
-                        print("✅ [TypingIndicator] Adding typing indicator from alternative room")
-                        DispatchQueue.main.async {
-                            self.addTypingIndicatorToMessageList(typingMessage: typingMessage)
-                        }
-                    }
-                }
-            } else {
-                DispatchQueue.main.async {
-                    self.removeTypingIndicatorFromMessageList()
-                }
-            }
-        }
-        
-        print("✅ [TypingIndicator] Alternative listener setup complete for path: \(typingPath2)")
+        typingChannel = channel
+        channel.start()
+    }
+
+    /// The list row for "typing...": a ChatMessage with dataType typingIndicator.
+    private func makeTypingMessage(uid: String, name: String) -> ChatMessage {
+        let dateFormatter = DateFormatter()
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        return ChatMessage(
+            id: "typing_indicator_\(uid)", uid: uid, message: "", time: "", document: "",
+            dataType: Constant.TYPEINDICATOR, fileExtension: nil, name: nil, phone: nil,
+            micPhoto: nil, miceTiming: nil, userName: name, receiverId: Constant.SenderIdMy,
+            replytextData: nil, replyKey: nil, replyType: nil, replyOldData: nil, replyCrtPostion: nil,
+            forwaredKey: nil, groupName: nil, docSize: nil, fileName: nil, thumbnail: nil,
+            fileNameThumbnail: nil, caption: nil, notification: 1,
+            currentDate: dateFormatter.string(from: Date()),
+            emojiModel: [EmojiModel(name: "", emoji: "")], emojiCount: nil,
+            timestamp: Date().timeIntervalSince1970, imageWidth: nil, imageHeight: nil,
+            aspectRatio: nil, selectionCount: "1", selectionBunch: nil, receiverLoader: 0)
     }
     
     /// Add typing indicator to message list (matching Android addTypingIndicatorToMessageList)
@@ -3358,28 +3099,12 @@ struct ChattingScreen: View {
         print("✅ [TypingIndicator] Typing indicator removed from message list")
     }
     
-    /// Handle child added event (matching Android handleChildAdded)
-    private func handleChildAdded(snapshot: DataSnapshot, receiverRoom: String) {
-        guard snapshot.exists() else {
-            print("⚠️ [handleChildAdded] DataSnapshot does not exist")
-            return
-        }
-        
-        let key = snapshot.key
-        
-        // Skip typing indicator node (matching Android)
-        if key == "typing" {
-            print("📱 [handleChildAdded] Skipping typing indicator node")
-            return
-        }
-        
-        // Parse message from snapshot (matching Android dataSnapshot.getValue(messageModel.class))
-        guard let messageDict = snapshot.value as? [String: Any],
-              var model = parseMessageFromDict(messageDict, messageId: key) else {
-            print("⚠️ [handleChildAdded] Failed to parse ChatMessage for key: \(key)")
-            return
-        }
-        
+
+    /// Puts a new or replaced message on screen (from Firebase or from the inbox).
+    private func handleNewMessage(_ incoming: ChatMessage) {
+        var model = incoming
+        let key = model.id
+
         // Handle typing indicator messages separately
         if model.dataType == Constant.TYPEINDICATOR {
             // Only show typing indicator if it's from the other user (not ourselves)
@@ -3414,19 +3139,8 @@ struct ChattingScreen: View {
             print("🔍 [ProgressBar]   - Message is already in Firebase (confirmed)")
             print("🔍 [ProgressBar]   - Updating receiverLoader from 0 → 1 to stop progress bar")
             
-            // Update receiverLoader to 1 in Firebase to stop progress bar
-            let senderId = Constant.SenderIdMy
-            let receiverRoom = receiverUid + senderId
-            let database = Database.database().reference()
-            let receiverLoaderRef = database.child(Constant.CHAT).child(receiverRoom).child(model.id).child("receiverLoader")
-            receiverLoaderRef.setValue(1) { error, _ in
-                if let error = error {
-                    print("🚫 [ProgressBar] Error updating receiverLoader in handleChildAdded: \(error.localizedDescription)")
-                } else {
-                    print("✅ [ProgressBar] ✅ Fixed receiverLoader: 0 → 1 for message: \(model.id.prefix(8))... (progress bar will stop)")
-                }
-            }
-            
+            // #16g-2: no Firebase copy to update any more
+
             // Update local model immediately to stop progress bar in UI
             model.receiverLoader = 1
             print("🔍 [ProgressBar] ✅ Updated local model receiverLoader to 1 (progress bar will stop immediately)")
@@ -3530,22 +3244,113 @@ struct ChattingScreen: View {
         }
     }
     
-    /// Handle child removed event (matching Android handleChildRemoved)
-    private func handleChildRemoved(snapshot: DataSnapshot) {
-        let key = snapshot.key
-        
+    /// Parse message from Firebase dictionary (matching Android messageModel parsing)
+    // MARK: - #16 phone history (LocalMessageStore) and the message inbox
+
+    private static let shownDataTypes: Set<String> = [Constant.Text, Constant.img, Constant.video, Constant.doc, Constant.contact, Constant.voiceAudio]
+
+    /// Keep a copy of a message dictionary (Firebase/Android field names) in the phone's history.
+    private func persistLocal(_ dict: [String: Any], id: String) {
+        guard !id.isEmpty, id != "typing" else { return }
+        var d = dict
+        d["modelId"] = id
+        let from = d["uid"] as? String ?? ""
+        let ts = (d["timestamp"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000)
+        d["timestamp"] = ts
+        let status = from == Constant.SenderIdMy ? LocalMessageStore.statusSent : LocalMessageStore.statusReceived
+        let chat = contact.uid
+        DispatchQueue.global(qos: .utility).async {
+            LocalMessageStore.shared.put(chatUid: chat, modelId: id, fromUid: from, ts: ts, status: status, body: d)
+        }
+    }
+
+    /// Latest messages of this chat from the phone's history, oldest first.
+    private func loadLocalMessages(limit: Int = 30) -> [ChatMessage] {
+        let rows = LocalMessageStore.shared.page(chatUid: contact.uid, limit: limit)
+        return rows.compactMap { d -> ChatMessage? in
+            guard let id = d["modelId"] as? String, !id.isEmpty else { return nil }
+            return Self.parseMessageFromDict(d, messageId: id)
+        }
+        .filter { Self.shownDataTypes.contains($0.dataType) }
+        .sorted { $0.timestamp < $1.timestamp }
+    }
+
+
+    /// Show the first page (from the phone) and finish the initial load.
+    private func showLocalFirstPage(_ localList: [ChatMessage], receiverRoom: String, listener: (() -> Void)?) {
+        let ids = Set(localList.map { $0.id })
+        let oldest = localList.first?.timestamp ?? 0
         DispatchQueue.main.async {
-            // Remove message from list if it exists (matching Android)
-            if let index = self.messages.firstIndex(where: { $0.id == key }) {
-                self.messages.remove(at: index)
-                print("📱 [handleChildRemoved] Removed message with key: \(key)")
-                self.updateEmptyState(isEmpty: self.messages.isEmpty)
+            self.messages = localList
+            self.initiallyLoadedMessageIds = ids
+            self.oldestInitialTimestamp = oldest
+            self.lastTimestamp = localList.isEmpty ? nil : oldest
+            for message in localList {
+                if let date = message.currentDate { self.uniqueDates.insert(date) }
+            }
+            self.updateEmptyState(isEmpty: localList.isEmpty)
+            self.isLoading = false
+            self.initialLoadDone = true
+            listener?()
+        }
+    }
+
+
+    /// Older messages from the phone's history.
+    private func loadMoreFromPhone() {
+        guard let lastTs = lastTimestamp else {
+            isLoadingMore = false
+            hasMoreMessages = false
+            return
+        }
+        let existing = Set(messages.map { $0.id })
+        let older = LocalMessageStore.shared.page(chatUid: contact.uid, beforeTs: Int64(lastTs), limit: 20)
+            .compactMap { d -> ChatMessage? in
+                guard let id = d["modelId"] as? String, !id.isEmpty, !existing.contains(id) else { return nil }
+                return Self.parseMessageFromDict(d, messageId: id)
+            }
+            .filter { Self.shownDataTypes.contains($0.dataType) }
+        guard !older.isEmpty else {
+            hasMoreMessages = false
+            isLoadingMore = false
+            return
+        }
+        for m in older { if let d = m.currentDate { uniqueDates.insert(d) } }
+        lastTimestamp = older.map { $0.timestamp }.min()
+        messages = (older + messages).sorted { $0.timestamp < $1.timestamp }
+        hasMoreMessages = true
+        isLoadingMore = false
+    }
+
+    /// InboxClient stored something for this chat: new messages, changed reactions, deletes.
+    private func applyInboxUpdate(_ info: [AnyHashable: Any]?) {
+        guard let info = info, let chats = info["chatUids"] as? [String], chats.contains(contact.uid) else { return }
+        if let sent = info["sent"] as? [String] {   // the server has these: stop their progress
+            for id in sent {
+                if let i = messages.firstIndex(where: { $0.id == id }) { messages[i].receiverLoader = 1 }
+            }
+            return
+        }
+        let removed = Set(info["removed"] as? [String] ?? [])
+        if !removed.isEmpty {
+            messages.removeAll { removed.contains($0.id) }
+            updateEmptyState(isEmpty: messages.isEmpty)
+        }
+        let changed = Set(info["changed"] as? [String] ?? [])
+        let fresh = loadLocalMessages(limit: 100)
+        for m in fresh {
+            if let i = messages.firstIndex(where: { $0.id == m.id }) {
+                if changed.contains(m.id) {
+                    messages[i].emojiModel = m.emojiModel
+                    messages[i].emojiCount = m.emojiCount
+                }
+            } else if !removed.contains(m.id) {
+                handleNewMessage(m)
             }
         }
     }
-    
-    /// Parse message from Firebase dictionary (matching Android messageModel parsing)
-    private func parseMessageFromDict(_ dict: [String: Any], messageId: String) -> ChatMessage? {
+
+    static func parseMessageFromDict(_ dict: [String: Any], messageId: String) -> ChatMessage? {
         do {
             // Extract all fields matching Android messageModel structure
             let uid = dict["uid"] as? String ?? ""
@@ -3660,41 +3465,14 @@ struct ChattingScreen: View {
     
     /// Remove Firebase listeners (matching Android cleanup)
     private func removeFirebaseListeners() {
-        let database = Database.database().reference()
-        let receiverUid = contact.uid
-        let uid = Constant.SenderIdMy
-        let receiverRoom = receiverUid + uid
-        let chatPath = "\(Constant.CHAT)/\(receiverRoom)"
-        
-        if let handle = firebaseChildListenerHandle {
-            database.child(chatPath).removeObserver(withHandle: handle)
-            firebaseChildListenerHandle = nil
-            print("📱 [removeFirebaseListeners] Removed child listener")
-        }
-        
-        // Remove typing indicator listener (matching Android cleanupTypingListener)
-        if let handle = typingListenerHandle, let ref = typingRef {
-            ref.removeObserver(withHandle: handle)
-            typingListenerHandle = nil
-            typingRef = nil
-            print("📱 [removeFirebaseListeners] Removed typing indicator listener")
-        }
-        
-        // Remove alternative typing indicator listener
-        if let handle = typingListenerHandle2, let ref = typingRef2 {
-            ref.removeObserver(withHandle: handle)
-            typingListenerHandle2 = nil
-            typingRef2 = nil
-            print("📱 [removeFirebaseListeners] Removed alternative typing indicator listener")
-        }
-        
-        // Clear typing status before cleanup
+        // Clear our "typing" and leave the typing room
         clearTypingStatus()
+        typingChannel?.stop()
+        typingChannel = nil
         
         // Remove typing indicator from message list
         removeTypingIndicatorFromMessageList()
         
-        fullListenerAttached = false
     }
     
     /// Update empty state (matching Android updateEmptyState)
@@ -3715,141 +3493,32 @@ struct ChattingScreen: View {
         }
         
         isLoadingMore = true
-        
-        let database = Database.database().reference()
-        let chatPath = "\(Constant.CHAT)/\(receiverRoom)"
-        
-        var query: DatabaseQuery
-        
-        guard let lastTs = lastTimestamp else {
-            // No lastTimestamp means we shouldn't be calling loadMore
-            print("📱 [loadMore] No lastTimestamp, skipping")
-            isLoadingMore = false
-            hasMoreMessages = false
-            return
-        }
-        
-        // ✅ Load older messages than the currently oldest (matching Android endBefore)
-        // Firebase iOS: Use queryEnding(atValue:) with exclusive end to get messages before timestamp
-        // We'll query a larger set and filter to get exactly PAGE_SIZE older messages
-        query = database.child(chatPath)
-            .queryOrdered(byChild: "timestamp")
-            .queryEnding(atValue: lastTs - 0.001, childKey: nil) // Messages before lastTimestamp
-            .queryLimited(toLast: PAGE_SIZE * 3) // Get more to account for filtering and ensure we have enough
-        
-        query.observeSingleEvent(of: .value) { snapshot in
-            
-            print("📱 [loadMore] Fetched \(snapshot.childrenCount) older messages")
-            
-            var fetchedNewMessages: [ChatMessage] = []
-            var newLastTimestamp: TimeInterval? = nil
-            
-            guard let children = snapshot.children.allObjects as? [DataSnapshot] else {
-                DispatchQueue.main.async {
-                    self.isLoadingMore = false
-                }
-                return
-            }
-            
-            for child in children {
-                let childKey = child.key
-                
-                // Skip typing indicator node (matching Android)
-                if childKey == "typing" {
-                    continue
-                }
-                
-                // Skip invalid keys (matching Android)
-                if childKey.count <= 1 || childKey == ":" {
-                    continue
-                }
-                
-                // Parse message from snapshot
-                if let messageDict = child.value as? [String: Any],
-                   let model = self.parseMessageFromDict(messageDict, messageId: childKey) {
-                    
-                    // Add Text, Image, Video, Document, and Contact datatype messages
-                    if model.dataType == Constant.Text || model.dataType == Constant.img || model.dataType == Constant.video || model.dataType == Constant.doc || model.dataType == Constant.contact {
-                        // ✅ Filter: only add messages older than lastTimestamp (matching Android endBefore)
-                        if model.timestamp < lastTs {
-                            // ✅ Avoid duplicate messages (matching Android)
-                            let exists = self.messages.contains { $0.id == model.id }
-                            
-                            if !exists {
-                                fetchedNewMessages.append(model)
-                                
-                                // ✅ Track the oldest timestamp (matching Android)
-                                let ts = model.timestamp
-                                if newLastTimestamp == nil || ts < newLastTimestamp! {
-                                    newLastTimestamp = ts
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // ✅ Merge results (matching Android)
-            if !fetchedNewMessages.isEmpty {
-                // Update lastTimestamp for next pagination
-                if let newLastTs = newLastTimestamp {
-                    DispatchQueue.main.async {
-                        self.lastTimestamp = newLastTs
-                        self.hasMoreMessages = true // There might be more messages
-                    }
-                }
-                
-                // Merge: prepend new messages (matching Android combinedList)
-                var combinedList: [ChatMessage] = []
-                combinedList.append(contentsOf: fetchedNewMessages)
-                combinedList.append(contentsOf: self.messages)
-                
-                // ✅ Ensure chronological order (matching Android Collections.sort)
-                combinedList.sort { $0.timestamp < $1.timestamp }
-                
-                // ✅ Update messages array (matching Android messageList)
-                DispatchQueue.main.async {
-                    // Store the first message ID before update to maintain scroll position
-                    let firstMessageId = self.messages.first?.id
-                    
-                    self.messages = combinedList
-                    
-                    // Update unique dates
-                    for message in fetchedNewMessages {
-                        if let date = message.currentDate {
-                            self.uniqueDates.insert(date)
-                        }
-                    }
-                    
-                    print("📱 [loadMore] Loaded \(fetchedNewMessages.count) older messages, total: \(combinedList.count)")
-                    
-                    // Scroll to maintain position after a delay to allow layout update
-                    if let firstId = firstMessageId {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                            // Scroll will be handled by ScrollViewReader if needed
-                            // For now, just update the list - scroll position should be maintained automatically
-                        }
-                    }
-                }
-            } else {
-                print("📱 [loadMore] No more older messages to load")
-                // Mark that there are no more messages if we got 0 results
-                DispatchQueue.main.async {
-                    self.hasMoreMessages = false
-                }
-            }
-            
-            DispatchQueue.main.async {
-                self.isLoadingMore = false
-            }
-        } withCancel: { error in
-            print("🚫 [loadMore] Error loading more messages: \(error.localizedDescription)")
-            DispatchQueue.main.async {
-                self.isLoadingMore = false
-            }
-        }
+
+        // #16g: older pages come from the phone's history
+        loadMoreFromPhone()
     }
     
+    /// Marks where the unread messages start (count comes from the chat list badge). Runs once per open.
+    /// Returns the id to scroll to, or nil when there is nothing unread.
+    private func markFirstUnread() -> String? {
+        guard !unreadMarkDone else { return nil }
+        unreadMarkDone = true
+        let want = contact.notification
+        guard want > 0 else { return nil }
+        let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        var seen = 0
+        var firstId: String? = nil
+        for m in messages.reversed() where m.uid != myUid {
+            seen += 1
+            firstId = m.id
+            if seen >= want { break }
+        }
+        guard let id = firstId else { return nil }
+        unreadFirstId = id
+        unreadBandCount = seen
+        return id
+    }
+
     /// Scroll to the bottom message, optionally animated (mirrors Android smooth scroll)
     private func scrollToBottom(animated: Bool) {
         guard let lastId = messages.last?.id, let proxy = scrollViewProxy else {
@@ -4162,48 +3831,19 @@ struct ChattingScreen: View {
     /// Clear chat functionality (matching Android clearChat onClick)
     private func clearChat() {
         let receiverUid = contact.uid
-        let uid = Constant.SenderIdMy
-        let receiverRoom = getReceiverRoom()
-        let senderRoom = getSenderRoom()
-        let database = Database.database().reference()
-        
-        print("🗑️ [CLEAR CHAT] Clearing chat for room: \(receiverRoom)")
-        
-        // Clear from Firebase (matching Android database.getReference().child(Constant.CHAT).child(receiverRoom).removeValue())
-        database.child(Constant.CHAT).child(receiverRoom).removeValue { error, _ in
-            if let error = error {
-                print("🗑️ [CLEAR CHAT] 🚫 Error clearing Firebase: \(error.localizedDescription)")
-                Constant.showToast(message: "Failed to clear chat")
-            } else {
-                print("🗑️ [CLEAR CHAT] ✅ Successfully cleared Firebase data for room: \(receiverRoom)")
-                
-                // Delete all pending messages from SQLite table FIRST (matching Android clearAllPendingMessages)
-                // This will also log the table contents for debugging
-                let deleted = DatabaseHelper.shared.deleteAllPendingMessages(receiverUid: receiverUid)
-                if deleted {
-                    print("🗑️ [CLEAR CHAT] ✅ Deleted all pending messages from SQLite")
-                } else {
-                    print("🗑️ [CLEAR CHAT] ⚠️ Failed to delete pending messages from SQLite")
-                }
-                
-                // Clear local messages - filter out any pending messages (receiverLoader == 0)
-                DispatchQueue.main.async {
-                    // Remove all messages, including pending ones
-                    let pendingCount = self.messages.filter { $0.receiverLoader == 0 }.count
-                    print("🗑️ [CLEAR CHAT] Removing \(self.messages.count) messages from UI (including \(pendingCount) pending messages)")
-                    self.messages.removeAll()
-                    self.updateEmptyState(isEmpty: true)
-                    print("🗑️ [CLEAR CHAT] ✅ Cleared local messages")
-                }
-                
-                // Call API to delete sender messages (matching Android Webservice.delete_sender_all_msg)
-                // Note: API endpoint may need to be implemented in ApiService
-                // For now, clearing Firebase is sufficient
-                DispatchQueue.main.async {
-                    print("🗑️ [CLEAR CHAT] ✅ Chat cleared successfully")
-                    // Toast removed - no message shown after clearing (matching user requirement)
-                }
-            }
+        print("🗑️ [CLEAR CHAT] Clearing chat with \(receiverUid)")
+
+        // #16g-2: the history lives on the phone (no Firebase copy any more)
+        ChatSync.chatCleared(otherUid: receiverUid)
+
+        // Delete all pending messages from SQLite table (matching Android clearAllPendingMessages)
+        let deleted = DatabaseHelper.shared.deleteAllPendingMessages(receiverUid: receiverUid)
+        print("🗑️ [CLEAR CHAT] Pending messages deleted: \(deleted)")
+
+        DispatchQueue.main.async {
+            self.messages.removeAll()
+            self.updateEmptyState(isEmpty: true)
+            print("🗑️ [CLEAR CHAT] ✅ Chat cleared")
         }
     }
     
@@ -4216,6 +3856,10 @@ struct ChattingScreen: View {
         if isLastMessage {
             // Update isLastItemVisible flag (matching Android)
             isLastItemVisible = isAppearing
+            if isAppearing && showDownArrowCount {
+                downArrowCount = 0
+                showDownArrowCount = false
+            }
             
             // Update down button visibility (matching Android)
             // Hide when last item is visible, show when not visible
@@ -4246,281 +3890,22 @@ struct ChattingScreen: View {
     
     /// Clear typing status in Firebase (matching Android clearTypingStatus)
     private func clearTypingStatus() {
-        print("🧹 [TypingIndicator] clearTypingStatus CALLED")
-        print("   current isTyping state: \(isTyping)")
-        print("   typingRunnable is nil: \(typingRunnable == nil)")
-        
-        do {
-            let receiverUid = contact.uid
-            let senderId = Constant.SenderIdMy
-            
-            print("🧹 [TypingIndicator] clearTypingStatus - receiverUid: '\(receiverUid)', senderId: '\(senderId)'")
-            
-            guard !receiverUid.isEmpty && !senderId.isEmpty else {
-                print("⚠️ [TypingIndicator] clearTypingStatus: Missing receiverUid or senderId")
-                return
-            }
-            
-            // Cancel pending runnable
-            if typingRunnable != nil {
-                print("🧹 [TypingIndicator] Cancelling existing typingRunnable")
-                typingRunnable?.cancel()
-                typingRunnable = nil
-                print("🧹 [TypingIndicator] typingRunnable cancelled and set to nil")
-            } else {
-                print("🧹 [TypingIndicator] No typingRunnable to cancel (already nil)")
-            }
-            
-            // Remove typing indicator from Firebase only if currently typing
-            if isTyping {
-                print("🧹 [TypingIndicator] isTyping is true, removing from Firebase")
-                let receiverRoom = receiverUid + senderId
-                let database = Database.database().reference()
-                let typingRef = database.child(Constant.CHAT).child(receiverRoom).child("typing")
-                
-                print("🧹 [TypingIndicator] Removing typing indicator from Firebase path: \(typingRef)")
-                
-                // Remove typing indicator messageModel from Firebase
-                typingRef.removeValue { error, _ in
-                    if let error = error {
-                        print("🚫 [TypingIndicator] Error removing typing indicator: \(error.localizedDescription)")
-                    } else {
-                        DispatchQueue.main.async {
-                            self.isTyping = false
-                            print("✅ [TypingIndicator] Typing indicator removed from Firebase at path: \(typingRef)")
-                            print("✅ [TypingIndicator] isTyping set to FALSE")
-                        }
-                    }
-                }
-            } else {
-                print("🧹 [TypingIndicator] isTyping is false, skipping Firebase removal")
-            }
-        } catch {
-            print("🚫 [TypingIndicator] Error clearing typing status: \(error.localizedDescription)")
-        }
+        typingRunnable?.cancel()
+        typingRunnable = nil
+        if isTyping { typingChannel?.setLocalTyping(false) }
+        isTyping = false
     }
     
     /// Update typing status in Firebase (matching Android updateTypingStatus)
     private func updateTypingStatus(_ typing: Bool) {
-        print("📝 [TypingIndicator] updateTypingStatus CALLED")
-        print("   typing parameter: \(typing)")
-        print("   current isTyping state: \(isTyping)")
-        print("   typingRunnable is nil: \(typingRunnable == nil)")
-        
-        do {
-            let receiverUid = contact.uid
-            let senderId = Constant.SenderIdMy
-            
-            print("📝 [TypingIndicator] updateTypingStatus - receiverUid: '\(receiverUid)', senderId: '\(senderId)'")
-            
-            guard !receiverUid.isEmpty && !senderId.isEmpty else {
-                print("⚠️ [TypingIndicator] updateTypingStatus: Missing receiverUid or senderId")
-                return
-            }
-            
-            // Path: chats/{receiverRoom}/typing (store as messageModel structure)
-            // receiverRoom = receiverUid + senderId
-            let receiverRoom = receiverUid + senderId
-            let database = Database.database().reference()
-            let typingRef = database.child(Constant.CHAT).child(receiverRoom).child("typing")
-            
-            if typing {
-                print("📝 [TypingIndicator] Typing is TRUE - processing typing indicator update")
-                
-                // Cancel previous runnable if user is still typing (reset timer on every keystroke)
-                if typingRunnable != nil {
-                    print("📝 [TypingIndicator] Cancelling previous typingRunnable (user still typing)")
-                    typingRunnable?.cancel()
-                    typingRunnable = nil
-                    print("📝 [TypingIndicator] Previous typingRunnable cancelled")
-                } else {
-                    print("📝 [TypingIndicator] No previous typingRunnable to cancel")
-                }
-                
-                // Always update typing indicator on every keystroke (matching Android real-time behavior)
-                // Update timestamp to show continuous typing activity
-                print("💾 [TypingIndicator] SENDER: Updating typing indicator to Firebase (every keystroke)")
-                print("   senderId: \(senderId)")
-                print("   receiverUid: \(receiverUid)")
-                print("   receiverRoom: \(receiverRoom)")
-                print("   Path: \(typingRef)")
-                print("   current isTyping before update: \(isTyping)")
-                
-                // Create typing indicator messageModel
-                let emojiModels: [EmojiModel] = [EmojiModel(name: "", emoji: "")]
-                
-                // Get current date (matching Android Constant.getCurrentDate())
-                let dateFormatter = DateFormatter()
-                dateFormatter.dateFormat = "yyyy-MM-dd"
-                var typingDate = dateFormatter.string(from: Date())
-                
-                // Ensure clean date without colon prefix (matching Android)
-                if typingDate.hasPrefix(":") {
-                    typingDate = String(typingDate.dropFirst()).trimmingCharacters(in: .whitespaces)
-                    print("⚠️ [TypingIndicator] Removed leading colon from typing indicator date: \(typingDate)")
-                }
-                
-                // Get user name from UserDefaults
-                let userName = UserDefaults.standard.string(forKey: Constant.full_name) ?? ""
-                
-                // Always use current timestamp to show continuous typing
-                let currentTimestamp = Date().timeIntervalSince1970
-                
-                let typingMessage = ChatMessage(
-                    id: "typing_indicator_\(senderId)",
-                    uid: senderId,
-                    message: "",
-                    time: "",
-                    document: "",
-                    dataType: Constant.TYPEINDICATOR,
-                    fileExtension: nil,
-                    name: nil,
-                    phone: nil,
-                    micPhoto: nil,
-                    miceTiming: nil,
-                    userName: userName,
-                    receiverId: receiverUid,
-                    replytextData: nil,
-                    replyKey: nil,
-                    replyType: nil,
-                    replyOldData: nil,
-                    replyCrtPostion: nil,
-                    forwaredKey: nil,
-                    groupName: nil,
-                    docSize: nil,
-                    fileName: nil,
-                    thumbnail: nil,
-                    fileNameThumbnail: nil,
-                    caption: nil,
-                    notification: 1,
-                    currentDate: typingDate,
-                    emojiModel: emojiModels,
-                    emojiCount: nil,
-                    timestamp: currentTimestamp, // Always update timestamp on every keystroke
-                    imageWidth: nil,
-                    imageHeight: nil,
-                    aspectRatio: nil,
-                    selectionCount: "1",
-                    selectionBunch: nil,
-                    receiverLoader: 0
-                )
-                
-                // Convert to dictionary for Firebase (matching Android modelToDictionary)
-                var typingDict: [String: Any] = [:]
-                typingDict["uid"] = typingMessage.uid
-                typingDict["message"] = typingMessage.message
-                typingDict["time"] = typingMessage.time
-                typingDict["document"] = typingMessage.document
-                typingDict["dataType"] = typingMessage.dataType
-                typingDict["extension"] = typingMessage.fileExtension ?? ""
-                typingDict["name"] = typingMessage.name ?? ""
-                typingDict["phone"] = typingMessage.phone ?? ""
-                typingDict["micPhoto"] = typingMessage.micPhoto ?? ""
-                typingDict["miceTiming"] = typingMessage.miceTiming ?? ""
-                typingDict["userName"] = typingMessage.userName ?? ""
-                typingDict["replytextData"] = typingMessage.replytextData ?? ""
-                typingDict["replyKey"] = typingMessage.replyKey ?? ""
-                typingDict["replyType"] = typingMessage.replyType ?? ""
-                typingDict["replyOldData"] = typingMessage.replyOldData ?? ""
-                typingDict["replyCrtPostion"] = typingMessage.replyCrtPostion ?? ""
-                typingDict["modelId"] = typingMessage.id
-                typingDict["receiverUid"] = typingMessage.receiverId
-                typingDict["forwaredKey"] = typingMessage.forwaredKey ?? ""
-                typingDict["groupName"] = typingMessage.groupName ?? ""
-                typingDict["docSize"] = typingMessage.docSize ?? ""
-                typingDict["fileName"] = typingMessage.fileName ?? ""
-                typingDict["thumbnail"] = typingMessage.thumbnail ?? ""
-                typingDict["fileNameThumbnail"] = typingMessage.fileNameThumbnail ?? ""
-                typingDict["caption"] = typingMessage.caption ?? ""
-                typingDict["notification"] = typingMessage.notification
-                typingDict["currentDate"] = typingMessage.currentDate ?? ""
-                typingDict["emojiCount"] = typingMessage.emojiCount ?? ""
-                typingDict["imageWidth"] = typingMessage.imageWidth ?? ""
-                typingDict["imageHeight"] = typingMessage.imageHeight ?? ""
-                typingDict["aspectRatio"] = typingMessage.aspectRatio ?? ""
-                typingDict["selectionCount"] = typingMessage.selectionCount ?? ""
-                typingDict["receiverLoader"] = typingMessage.receiverLoader
-                typingDict["timestamp"] = currentTimestamp // Always update timestamp on every keystroke
-                
-                // Convert emojiModel array
-                if let emojiModels = typingMessage.emojiModel {
-                    var emojiArray: [[String: Any]] = []
-                    for emoji in emojiModels {
-                        emojiArray.append(["name": emoji.name, "emoji": emoji.emoji])
-                    }
-                    typingDict["emojiModel"] = emojiArray
-                }
-                
-                // Always save typing indicator to Firebase on every keystroke (update timestamp)
-                print("💾 [TypingIndicator] Calling Firebase setValue with timestamp: \(currentTimestamp)")
-                typingRef.setValue(typingDict) { error, _ in
-                    if let error = error {
-                        print("🚫 [TypingIndicator] ERROR saving typing indicator: \(error.localizedDescription)")
-                    } else {
-                        DispatchQueue.main.async {
-                            let wasTyping = self.isTyping
-                            self.isTyping = true
-                            print("✅ [TypingIndicator] SUCCESS - Typing indicator updated in Firebase (timestamp: \(currentTimestamp))!")
-                            print("   Path: \(typingRef)")
-                            print("   isTyping changed from \(wasTyping) to TRUE")
-                        }
-                    }
-                }
-                
-                // Set a runnable to clear typing status after 3 seconds of no typing activity
-                // This timer is reset on every keystroke, so it only fires when user stops typing
-                // Note: ChattingScreen is a struct (value type), so we capture values instead of using [weak self]
-                let receiverUidForTimer = receiverUid
-                let senderIdForTimer = Constant.SenderIdMy
-                print("⏰ [TypingIndicator] Creating 3-second timer to clear typing indicator if user stops typing")
-                let workItem = DispatchWorkItem {
-                    print("⏰ [TypingIndicator] TIMER FIRED - 3 seconds passed with no typing activity")
-                    let delayedReceiverUid = receiverUidForTimer
-                    let delayedSenderId = senderIdForTimer
-                    
-                    guard !delayedReceiverUid.isEmpty && !delayedSenderId.isEmpty else {
-                        print("⏰ [TypingIndicator] Timer fired but receiverUid or senderId is empty - skipping")
-                        return
-                    }
-                    
-                    let delayedReceiverRoom = delayedReceiverUid + delayedSenderId
-                    let delayedDatabase = Database.database().reference()
-                    let delayedTypingRef = delayedDatabase.child(Constant.CHAT).child(delayedReceiverRoom).child("typing")
-                    
-                    print("⏰ [TypingIndicator] Removing typing indicator from Firebase after 3s inactivity")
-                    print("   Path: \(delayedTypingRef)")
-                    
-                    // Remove typing indicator from Firebase after 3 seconds of inactivity
-                    delayedTypingRef.removeValue { error, _ in
-                        if let error = error {
-                            print("🚫 [TypingIndicator] Error removing typing indicator after 3s: \(error.localizedDescription)")
-                        } else {
-                            DispatchQueue.main.async {
-                                let wasTyping = self.isTyping
-                                self.isTyping = false
-                                self.typingRunnable = nil // Clean up the runnable reference
-                                print("✅ [TypingIndicator] Typing indicator removed from Firebase after 3s inactivity")
-                                print("   isTyping changed from \(wasTyping) to FALSE")
-                                print("   typingRunnable set to nil")
-                                print("✅ [TypingIndicator] State reset complete - ready for next typing session")
-                                // Note: State updates will be handled by the typing listener or when updateTypingStatus is called again
-                            }
-                        }
-                    }
-                }
-                
-                typingRunnable = workItem
-                print("⏰ [TypingIndicator] Timer scheduled for 3 seconds from now")
-                // Reset timer on every keystroke - only fires if user stops typing for 3 seconds
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: workItem)
-            } else {
-                // Immediately clear typing status
-                print("📝 [TypingIndicator] Typing is FALSE - calling clearTypingStatus()")
-                clearTypingStatus()
-            }
-        } catch {
-            print("🚫 [TypingIndicator] Error updating typing status: \(error.localizedDescription)")
-        }
+        guard typing else { clearTypingStatus(); return }
+        typingChannel?.setLocalTyping(true)
+        isTyping = true
+        // Stop showing "typing..." to the other side after 3 s without a keystroke.
+        typingRunnable?.cancel()
+        let work = DispatchWorkItem { self.clearTypingStatus() }
+        typingRunnable = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
     }
     
     /// Load pending messages from SQLite and add to UI (matching Android loadPendingMessages on onResume)
@@ -4583,90 +3968,20 @@ struct ChattingScreen: View {
     /// Check if message exists in Firebase and stop progress bar (matching Android behavior)
     /// This is called after successful upload to verify message is in Firebase
     private func checkMessageInFirebaseAndStopProgress(messageId: String, receiverUid: String) {
-        let senderId = Constant.SenderIdMy
-        let receiverRoom = receiverUid + senderId
-        let database = Database.database().reference()
-        let messageRef = database.child(Constant.CHAT).child(receiverRoom).child(messageId)
-        
-        print("🔍 [ProgressBar] Checking if message exists in Firebase: \(messageId)")
-        print("🔍 [ProgressBar]   - Path: \(messageRef)")
-        print("🔍 [ProgressBar]   - receiverUid: \(receiverUid)")
-        
-        // Check if message exists in Firebase (matching Android addListenerForSingleValueEvent)
-        messageRef.observeSingleEvent(of: .value) { snapshot in
-            if snapshot.exists() {
-                print("✅ [ProgressBar] Message confirmed in Firebase, stopping animation and updating receiverLoader")
-                print("🔍 [ProgressBar] ✅ Message found in Firebase - will stop progress bar")
-                
-                // Check current receiverLoader value in Firebase
-                if let messageData = snapshot.value as? [String: Any],
-                   let currentReceiverLoader = messageData["receiverLoader"] as? Int {
-                    print("🔍 [ProgressBar]   - Current receiverLoader in Firebase: \(currentReceiverLoader)")
-                } else {
-                    print("🔍 [ProgressBar]   - receiverLoader not found in Firebase (will be set to 1)")
-                }
-                
-                // Remove from pending table (matching Android removePendingMessage)
-                let removed = DatabaseHelper.shared.removePendingMessage(modelId: messageId, receiverUid: receiverUid)
-                if removed {
-                    print("✅ [PendingMessages] Removed pending message from SQLite: \(messageId)")
-                }
-                
-                // Wait 900ms then stop animation and update receiverLoader (matching Android Handler.postDelayed)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-                    // Update receiverLoader to 1 to stop progress bar animation (matching Android setIndeterminate(false))
-                    self.updateReceiverLoaderForMessage(messageId: messageId, receiverUid: receiverUid, receiverLoader: 1)
-                }
-            } else {
-                print("⚠️ [ProgressBar] Message not found in Firebase yet, keeping animation")
-                print("🔍 [ProgressBar] ⚠️ PROGRESS BAR WILL CONTINUE RUNNING (message not in Firebase)")
-                print("🔍 [ProgressBar]   - Message ID: \(messageId.prefix(8))...")
-                print("🔍 [ProgressBar]   - receiverLoader will remain: 0")
-                // Keep receiverLoader as 0, animation continues
-            }
-        }
+        // #16g-2: messages are no longer copied to Firebase; the progress stops when the
+        // realtime inbox confirms the message ("sent", see InboxClient.onSent / applyInboxUpdate).
+        _ = (messageId, receiverUid)
     }
     
     /// Update receiverLoader for a message in Firebase (matching Android setValue receiverLoader)
     private func updateReceiverLoaderForMessage(messageId: String, receiverUid: String, receiverLoader: Int) {
-        let senderId = Constant.SenderIdMy
-        
-        guard !receiverUid.isEmpty && !senderId.isEmpty else {
-            print("⚠️ [updateReceiverLoader] Missing receiverUid or senderId")
-            return
-        }
-        
-        let receiverRoom = receiverUid + senderId
-        let database = Database.database().reference()
-        let messageRef = database.child(Constant.CHAT).child(receiverRoom).child(messageId).child("receiverLoader")
-        
-        print("🔄 [updateReceiverLoader] Updating receiverLoader to \(receiverLoader) for message: \(messageId)")
-        print("   Path: \(messageRef)")
-        
-        messageRef.setValue(receiverLoader) { error, _ in
-            if let error = error {
-                print("🚫 [updateReceiverLoader] Error updating receiverLoader: \(error.localizedDescription)")
-            } else {
-                print("✅ [updateReceiverLoader] receiverLoader updated to \(receiverLoader) for message: \(messageId)")
-                
-                // Update local message to reflect the change
-                DispatchQueue.main.async {
-                    if let index = self.messages.firstIndex(where: { $0.id == messageId }) {
-                        var updatedMessage = self.messages[index]
-                        let oldReceiverLoader = updatedMessage.receiverLoader
-                        updatedMessage.receiverLoader = receiverLoader
-                        self.messages[index] = updatedMessage
-                        print("✅ [updateReceiverLoader] Local message updated - progress bar \(receiverLoader == 1 ? "hidden" : "shown")")
-                        print("🔍 [ProgressBar] 🔄 UPDATED receiverLoader: \(oldReceiverLoader) → \(receiverLoader) for message: \(messageId.prefix(8))...")
-                        if receiverLoader == 1 {
-                            print("🔍 [ProgressBar] ✅ PROGRESS BAR STOPPED (receiverLoader set to 1)")
-                        } else {
-                            print("🔍 [ProgressBar] ⚠️ PROGRESS BAR RUNNING (receiverLoader set to \(receiverLoader))")
-                        }
-                    } else {
-                        print("🔍 [ProgressBar] ⚠️ Message not found in local messages array: \(messageId.prefix(8))...")
-                    }
-                }
+        // #16g-2: only the message on screen changes (no Firebase copy any more)
+        _ = receiverUid
+        DispatchQueue.main.async {
+            if let index = self.messages.firstIndex(where: { $0.id == messageId }) {
+                var updatedMessage = self.messages[index]
+                updatedMessage.receiverLoader = receiverLoader
+                self.messages[index] = updatedMessage
             }
         }
     }
@@ -4907,6 +4222,22 @@ struct ChattingScreen: View {
             Constant.showToast(message: "No messages or contacts to forward")
             return
         }
+        // Give forwarded media fresh links first (media is deleted 15 days after upload).
+        MediaLinkRefresher.refreshForForward(selectedMessagesForForward) { refreshed, expired in
+            if expired > 0 {
+                Constant.showToast(message: "Can't forward \(expired) item(s): media is older than 15 days")
+            }
+            selectedMessagesForForward = refreshed
+            guard !refreshed.isEmpty else {
+                exitMultiSelectMode()
+                return
+            }
+            performForwardMessagesToContacts(contacts: contacts)
+        }
+    }
+
+    private func performForwardMessagesToContacts(contacts: [UserActiveContactModel]) {
+        guard !selectedMessagesForForward.isEmpty, !contacts.isEmpty else { return }
         
         print("Forward: Forwarding \(selectedMessagesForForward.count) messages to \(contacts.count) contacts")
         
@@ -5044,103 +4375,33 @@ struct ChattingScreen: View {
     // MARK: - Delete Message Handler (matching Android deleteLyt.setOnClickListener)
     private func deleteMessage(message: ChatMessage) {
         print("🔴 [deleteMessage] Deleting message: \(message.id)")
-        
-        // Get current timestamp and message timestamp
-        // Android uses milliseconds, iOS timestamp is TimeInterval (seconds), so convert to milliseconds
-        let currentTimestamp = Int64(Date().timeIntervalSince1970 * 1000) // Current time in milliseconds
-        let messageTimestamp = Int64(message.timestamp * 1000) // Convert TimeInterval (seconds) to milliseconds
-        let diffMillis = currentTimestamp - messageTimestamp
-        let totalHours = diffMillis / (1000 * 60 * 60)
-        
-        print("🔴 [deleteMessage] Current timestamp: \(currentTimestamp), Message timestamp: \(messageTimestamp)")
-        print("🔴 [deleteMessage] Total hours: \(totalHours)")
-        
-        // Get receiver and sender rooms
-        let receiverRoom = getReceiverRoom()
-        let senderRoom = getSenderRoom()
-        let database = Database.database().reference()
-        
-        // Delete from Firebase (matching Android delete functionality)
-        if totalHours <= 24 {
-            // Message is less than 24 hours old - delete from both rooms
-            print("🔴 [deleteMessage] Message is less than 24 hours old, deleting from both rooms")
-            
-            // Delete from receiver room first
-            database.child(Constant.CHAT).child(receiverRoom).child(message.id).removeValue { error, _ in
-                if let error = error {
-                    print("🔴 [deleteMessage] Error deleting from receiver room: \(error.localizedDescription)")
-                } else {
-                    print("🔴 [deleteMessage] Successfully deleted from receiver room")
-                    
-                    // Delete from sender room
-                    database.child(Constant.CHAT).child(senderRoom).child(message.id).removeValue { error, _ in
-                        if let error = error {
-                            print("🔴 [deleteMessage] Error deleting from sender room: \(error.localizedDescription)")
-                        } else {
-                            print("🔴 [deleteMessage] Successfully deleted from sender room")
-                            
-                            // Remove from local messages list (matching Android removeItem)
-                            DispatchQueue.main.async {
-                                if let index = self.messages.firstIndex(where: { $0.id == message.id }) {
-                                    self.messages.remove(at: index)
-                                    print("🔴 [deleteMessage] Removed message from local list at index: \(index)")
-                                    self.updateEmptyState(isEmpty: self.messages.isEmpty)
-                                }
-                            }
-                            
-                            // Call API to delete from server (matching Android Webservice.delete_chatingindivisual)
-                            ApiService.delete_chatingindivisual(
-                                modelId: message.id,
-                                senderId: message.uid,
-                                receiverId: self.contact.uid
-                            ) { success, message in
-                                DispatchQueue.main.async {
-                                    if success {
-                                        print("🔴 [deleteMessage] API delete SUCCESS: \(message)")
-                                    } else {
-                                        print("🔴 [deleteMessage] API delete FAILED: \(message)")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+
+        // Android uses milliseconds, iOS timestamp is TimeInterval (seconds)
+        let currentTimestamp = Int64(Date().timeIntervalSince1970 * 1000)
+        let messageTimestamp = Int64(message.timestamp * 1000)
+        let totalHours = (currentTimestamp - messageTimestamp) / (1000 * 60 * 60)
+
+        // #16c/#16g-2: the phone's history + the inbox (no Firebase copy any more).
+        // Within 24 hours our own message is deleted for the other person too.
+        if totalHours <= 24 && message.uid == Constant.SenderIdMy {
+            ChatSync.deletedForEveryone(otherUid: contact.uid, modelId: message.id)
         } else {
-            // Message is older than 24 hours - only delete from receiver room
-            print("🔴 [deleteMessage] Message is older than 24 hours, deleting from receiver room only")
-            
-            database.child(Constant.CHAT).child(receiverRoom).child(message.id).removeValue { error, _ in
-                if let error = error {
-                    print("🔴 [deleteMessage] Error deleting from receiver room: \(error.localizedDescription)")
-                } else {
-                    print("🔴 [deleteMessage] Successfully deleted from receiver room")
-                    
-                    // Remove from local messages list (matching Android removeItem)
-                    DispatchQueue.main.async {
-                        if let index = self.messages.firstIndex(where: { $0.id == message.id }) {
-                            self.messages.remove(at: index)
-                            print("🔴 [deleteMessage] Removed message from local list at index: \(index)")
-                            self.updateEmptyState(isEmpty: self.messages.isEmpty)
-                        }
-                    }
-                    
-                    // Call API to delete from server (matching Android Webservice.delete_chatingindivisual)
-                    ApiService.delete_chatingindivisual(
-                        modelId: message.id,
-                        senderId: message.uid,
-                        receiverId: self.contact.uid
-                    ) { success, message in
-                        DispatchQueue.main.async {
-                            if success {
-                                print("🔴 [deleteMessage] API delete SUCCESS: \(message)")
-                            } else {
-                                print("🔴 [deleteMessage] API delete FAILED: \(message)")
-                            }
-                        }
-                    }
-                }
-            }
+            ChatSync.deletedLocally(otherUid: contact.uid, modelId: message.id)
+        }
+
+        // Remove from local messages list (matching Android removeItem)
+        if let index = messages.firstIndex(where: { $0.id == message.id }) {
+            messages.remove(at: index)
+            updateEmptyState(isEmpty: messages.isEmpty)
+        }
+
+        // Call API to delete from server (matching Android Webservice.delete_chatingindivisual)
+        ApiService.delete_chatingindivisual(
+            modelId: message.id,
+            senderId: message.uid,
+            receiverId: contact.uid
+        ) { success, result in
+            print("🔴 [deleteMessage] API delete \(success ? "SUCCESS" : "FAILED"): \(result)")
         }
     }
     
@@ -5292,10 +4553,7 @@ struct ChattingScreen: View {
                                 // Android: Checks if modelId exists in database, then sets receiverLoader to 1
                                 let receiverUid = self.contact.uid
                                 let senderId = Constant.SenderIdMy
-                                let receiverRoom = receiverUid + senderId
-                                let database = Database.database().reference()
-                                let messageRef = database.child(Constant.CHAT).child(receiverRoom).child(modelId)
-                                
+                                _ = senderId
                                 // Check if message exists in Firebase and stop progress bar (matching Android)
                                 self.checkMessageInFirebaseAndStopProgress(messageId: modelId, receiverUid: receiverUid)
                             } else {
@@ -6306,8 +5564,8 @@ struct ChattingScreen: View {
             }
             
             // Convert to JPEG to match Android flow and reduce size
-            let image = UIImage(data: data)
-            let jpegData = image?.jpegData(compressionQuality: 0.85) ?? data
+            let image = UIImage(data: data)?.scaledForUpload()
+            let jpegData = image?.jpegData(compressionQuality: UIImage.uploadJPEGQuality) ?? data
             let width = image?.cgImage?.width ?? Int(asset.pixelWidth)
             let height = image?.cgImage?.height ?? Int(asset.pixelHeight)
             completion(.success((jpegData, width, height)))
@@ -6317,9 +5575,10 @@ struct ChattingScreen: View {
     // Upload image data to Firebase Storage and return its download URL
     private func uploadImageFileToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         let storagePath = "\(Constant.CHAT)/\(Constant.SenderIdMy)_\(contact.uid)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let ref = MediaStorage.reference().child(storagePath)
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
+        metadata.recipients = 1   // 1:1 chat: deleted once the receiver has it
         
         // Begin background task to avoid watchdog termination during uploads
         var bgTask: UIBackgroundTaskIdentifier = .invalid
@@ -6373,6 +5632,12 @@ struct ChattingScreen: View {
         // Check if multi-select is active (matching Android)
         if selectedAssetIds.count > 0 {
             print("VoiceRecording: Multi-select active, ignoring long press")
+            return
+        }
+
+        // With text typed the button is "send": holding it must not start a voice recording.
+        if !messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            print("VoiceRecording: Text present, ignoring long press")
             return
         }
         
@@ -6628,9 +5893,10 @@ struct ChattingScreen: View {
         // Upload to Firebase Storage
         // Use .m4a extension (iOS AAC format) - backend should handle both .mp3 and .m4a
         let storagePath = "\(Constant.CHAT)/\(senderId)_\(receiverUid)/\(modelId).m4a"
-        let ref = Storage.storage().reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let ref = MediaStorage.reference().child(storagePath)
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "audio/m4a"
+        metadata.recipients = 1   // 1:1 chat: deleted once the receiver has it
         
         ref.putData(audioData, metadata: metadata) { metadata, error in
             if let error = error {
@@ -8163,6 +7429,11 @@ struct SenderVideoView: View {
             }
         }
         
+        // #18e: encrypted video plays from a decrypted copy (fetched by playVideo)
+        if !videoUrl.isEmpty, MediaCrypto.key(of: videoUrl) != nil {
+            return MediaCrypto.cachedPlainFile(for: videoUrl)
+        }
+
         // Fallback to online URL
         if !videoUrl.isEmpty, let url = URL(string: videoUrl) {
             print("📱 [VIDEO] Using online URL: \(videoUrl)")
@@ -8178,6 +7449,10 @@ struct SenderVideoView: View {
         print("▶️ [VIDEO] Play button tapped")
         
         guard let videoURL = getVideoURL() else {
+            if MediaCrypto.key(of: videoUrl) != nil {   // #18e: fetch and decrypt, then play
+                MediaCrypto.fetchPlainFile(videoUrl) { f in if f != nil { playVideo() } }
+                return
+            }
             print("🚫 [VIDEO] No video URL available")
             return
         }
@@ -8643,6 +7918,11 @@ struct ReceiverVideoView: View {
             }
         }
         
+        // #18e: encrypted video plays from a decrypted copy (fetched by playVideo)
+        if !videoUrl.isEmpty, MediaCrypto.key(of: videoUrl) != nil {
+            return MediaCrypto.cachedPlainFile(for: videoUrl)
+        }
+
         // Fallback to online URL
         if !videoUrl.isEmpty, let url = URL(string: videoUrl) {
             return url
@@ -8654,6 +7934,10 @@ struct ReceiverVideoView: View {
     // Play video
     private func playVideo() {
         guard let videoURL = getVideoURL() else {
+            if MediaCrypto.key(of: videoUrl) != nil {   // #18e: fetch and decrypt, then play
+                MediaCrypto.fetchPlainFile(videoUrl) { f in if f != nil { playVideo() } }
+                return
+            }
             print("🚫 [VIDEO] No video URL available")
             return
         }
@@ -12179,17 +11463,10 @@ struct ReplyView: View {
                                             }()
                                             
                                             if let url = imageUrl, !url.isEmpty {
-                                                AsyncImage(url: URL(string: url)) { phase in
-                                                    switch phase {
-                                                    case .success(let image):
-                                                        image
-                                                            .resizable()
-                                                            .scaledToFill()
-                                                    case .failure(_), .empty:
-                                                        Color.gray.opacity(0.3)
-                                                    @unknown default:
-                                                        Color.gray.opacity(0.3)
-                                                    }
+                                                CachedAsyncImage(url: URL(string: url)) { image in   // #18e: opens encrypted media
+                                                    image.resizable().scaledToFill()
+                                                } placeholder: {
+                                                    Color.gray.opacity(0.3)
                                                 }
                                                 .frame(width: 35, height: 35)
                                                 .clipShape(RoundedRectangle(cornerRadius: 20))
@@ -14940,7 +14217,16 @@ struct MusicPlayerBottomSheet: View {
         } else if finalAudioUrl.hasPrefix("/") {
             url = URL(fileURLWithPath: finalAudioUrl)
         } else if let httpUrl = URL(string: finalAudioUrl) {
-            url = httpUrl
+            // #18e: encrypted media is played from a decrypted copy
+            if MediaCrypto.key(of: finalAudioUrl) != nil {
+                guard let plain = MediaCrypto.cachedPlainFile(for: finalAudioUrl) else {
+                    MediaCrypto.fetchPlainFile(finalAudioUrl) { f in if f != nil { setupAudioPlayer() } }
+                    return
+                }
+                url = plain
+            } else {
+                url = httpUrl
+            }
         } else {
             print("🚫 [MusicPlayer] Invalid audio URL: \(finalAudioUrl)")
             return
@@ -15913,6 +15199,13 @@ struct SenderVoiceAudioView: View {
         let playerURL: URL
         if hasLocalFile && FileManager.default.fileExists(atPath: localFile.path) {
             playerURL = localFile
+        } else if MediaCrypto.key(of: audioUrl) != nil {
+            // #18e: encrypted media is played from a decrypted copy
+            guard let plain = MediaCrypto.cachedPlainFile(for: audioUrl) else {
+                MediaCrypto.fetchPlainFile(audioUrl) { f in if f != nil { setupAudioPlayer() } }
+                return
+            }
+            playerURL = plain
         } else if let url = URL(string: audioUrl) {
             playerURL = url
         } else {
@@ -16155,6 +15448,13 @@ struct ReceiverVoiceAudioView: View {
         let playerURL: URL
         if hasLocalFile && FileManager.default.fileExists(atPath: localFile.path) {
             playerURL = localFile
+        } else if MediaCrypto.key(of: audioUrl) != nil {
+            // #18e: encrypted media is played from a decrypted copy
+            guard let plain = MediaCrypto.cachedPlainFile(for: audioUrl) else {
+                MediaCrypto.fetchPlainFile(audioUrl) { f in if f != nil { setupAudioPlayer() } }
+                return
+            }
+            playerURL = plain
         } else if let url = URL(string: audioUrl) {
             playerURL = url
         } else {
@@ -16978,6 +16278,7 @@ struct SenderRichLinkView: View {
         
         // Create a URL request
         var request = URLRequest(url: urlToFetch)
+        request.addEnclosureSession()
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
@@ -17515,6 +16816,7 @@ struct ReceiverRichLinkView: View {
         
         // Create a URL request
         var request = URLRequest(url: urlToFetch)
+        request.addEnclosureSession()
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
@@ -17845,7 +17147,6 @@ struct MessageLongPressDialog: View {
     @State private var displayEmojis: [DisplayEmoji] = [] // Combined static + Firebase emojis for display
     @State private var isLoadingEmojis: Bool = false
     @State private var showEmojiPicker: Bool = false
-    @State private var emojiListenerHandle: DatabaseHandle?
     
     // Animation state for Android-style unfold animation
     // Initial values: sender starts at -45°, receiver at 45°, both scale from 0
@@ -19312,58 +18613,11 @@ struct MessageLongPressDialog: View {
     
     // Setup Firebase listener for emoji updates (matching Android get_emojiChatadapter)
     private func setupEmojiListener() {
-        let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let receiverUid = contact.uid
-        let receiverRoom = receiverUid + currentUserId
-        let messageId = message.id
-        
-        let database = Database.database().reference()
-        let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-        
         // Initialize displayEmojis with static emojis first (matching Android)
         displayEmojis = staticEmojis
-        
-        // Initialize with current message emojiModel
-        if let emojiModels = message.emojiModel {
-            currentEmojiModels = emojiModels.filter { !$0.name.isEmpty && !$0.emoji.isEmpty }
-        }
-        
-        // Listen for Firebase updates and combine with static emojis (matching Android get_emojiChatadapter)
-        // Use continuous listener to update when new emojis are added (matching Android adapter behavior)
-        emojiListenerHandle = database.child(emojiPath).observe(.value) { snapshot in
-            var emojiModels: [EmojiModel] = []
-            var emojiHashSet = Set<String>() // Track duplicates (matching Android HashSet)
-            
-            // Add static emojis to HashSet first (matching Android)
-            for emoji in self.staticEmojis {
-                emojiHashSet.insert(emoji.character)
-            }
-            
-            // Get Firebase emojis (matching Android snapshot.getChildren())
-            if let emojiArray = snapshot.value as? [[String: Any]] {
-                for emojiDict in emojiArray {
-                    let emoji = emojiDict["emoji"] as? String ?? ""
-                    let name = emojiDict["name"] as? String ?? ""
-                    
-                    // Only process non-empty emojis (matching Android null checks)
-                    if !emoji.isEmpty && !name.isEmpty {
-                        emojiModels.append(EmojiModel(name: name, emoji: emoji))
-                        
-                        // Track unique emojis (matching Android HashSet logic)
-                        if !emojiHashSet.contains(emoji) {
-                            emojiHashSet.insert(emoji)
-                        }
-                    }
-                }
-            }
-            
-            // Update currentEmojiModels and rebuild displayEmojis (matching Android adapter.notifyDataSetChanged())
-            DispatchQueue.main.async {
-                self.currentEmojiModels = emojiModels
-                // Rebuild displayEmojis from static + Firebase (matching Android)
-                self.updateDisplayEmojis()
-            }
-        }
+        // #16g-2: reactions come from the phone's own history (no Firebase copy any more)
+        currentEmojiModels = ChatSync.reactions(otherUid: contact.uid, modelId: message.id)
+        updateDisplayEmojis()
     }
     
     // Update display emojis combining static and Firebase (matching Android get_emojiChatadapter)
@@ -19414,16 +18668,6 @@ struct MessageLongPressDialog: View {
     
     // Remove Firebase listener
     private func removeEmojiListener() {
-        if let handle = emojiListenerHandle {
-            let database = Database.database().reference()
-            let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-            let receiverUid = contact.uid
-            let receiverRoom = receiverUid + currentUserId
-            let messageId = message.id
-            let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-            database.child(emojiPath).removeObserver(withHandle: handle)
-            emojiListenerHandle = nil
-        }
     }
     
     // Fetch available emojis from API (matching Android Webservice.get_emojiAdd)
@@ -19440,6 +18684,7 @@ struct MessageLongPressDialog: View {
         }
         
         var request = URLRequest(url: url)
+        request.addEnclosureSession()
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         
@@ -19510,153 +18755,54 @@ struct MessageLongPressDialog: View {
     // Add emoji to Firebase (matching Android emojiAdapterChatAdapter add logic)
     private func addEmoji(emojiCharacter: String) {
         let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let receiverUid = contact.uid
-        let receiverRoom = receiverUid + currentUserId
-        let senderRoom = currentUserId + receiverUid
+        guard !currentUserId.isEmpty else { return }
         let messageId = message.id
-        
-        let database = Database.database().reference()
-        let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-        
-        database.child(emojiPath).observeSingleEvent(of: .value) { snapshot in
-            var emojiMap: [String: EmojiModel] = [:]
-            var isUpdated = false
-            
-            if snapshot.exists(), let emojiArray = snapshot.value as? [[String: Any]] {
-                for emojiDict in emojiArray {
-                    let name = emojiDict["name"] as? String ?? ""
-                    let emoji = emojiDict["emoji"] as? String ?? ""
-                    if !name.isEmpty {
-                        if name == currentUserId {
-                            // Update existing emoji for same user
-                            emojiMap[name] = EmojiModel(name: name, emoji: emojiCharacter)
-                            isUpdated = true
-                        } else {
-                            emojiMap[name] = EmojiModel(name: name, emoji: emoji)
-                        }
-                    }
-                }
-            }
-            
-            if !isUpdated {
-                emojiMap[currentUserId] = EmojiModel(name: currentUserId, emoji: emojiCharacter)
-            }
-            
-            let emojiList = Array(emojiMap.values)
-            let emojiCountStr = String(emojiList.count)
-            
-            // Update receiver room
-            database.child(emojiPath).setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
-            database.child("\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-            
-            // Update sender room
-            database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
-            database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-            
-            // TODO: Send notification (matching Android Webservice.create_individual_chattingForEmojiReact)
+
+        // #16g-2: reactions come from the phone's own history; add or change ours
+        var emojiMap: [String: EmojiModel] = [:]
+        for e in ChatSync.reactions(otherUid: contact.uid, modelId: messageId) {
+            emojiMap[e.name] = e.name == currentUserId ? EmojiModel(name: e.name, emoji: emojiCharacter) : e
         }
+        emojiMap[currentUserId] = EmojiModel(name: currentUserId, emoji: emojiCharacter)
+
+        let emojiList = Array(emojiMap.values)
+        ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId,
+                                  emojis: emojiList.map { ["name": $0.name, "emoji": $0.emoji] },
+                                  emojiCount: String(emojiList.count))
     }
     
     // Add emoji from picker (matching Android emoji_adapter_addbtn onClick logic exactly)
     private func addEmojiFromPicker(emojiCharacter: String) {
         let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        guard !currentUserId.isEmpty else { return } // Ensure name is non-empty (matching Android)
-        
-        let receiverUid = contact.uid
-        let receiverRoom = receiverUid + currentUserId
-        let senderRoom = currentUserId + receiverUid
+        guard !currentUserId.isEmpty else { return }
         let messageId = message.id
-        
-        let database = Database.database().reference()
-        let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-        
-        database.child(emojiPath).observeSingleEvent(of: .value) { snapshot in
-            var emojiMap: [String: EmojiModel] = [:]
-            var isUpdated = false
-            let newEmoji = emojiCharacter
-            
-            // Load old data (matching Android snapshot.exists() check)
-            if snapshot.exists(), let emojiArray = snapshot.value as? [[String: Any]] {
-                for emojiDict in emojiArray {
-                    let name = emojiDict["name"] as? String ?? ""
-                    let emoji = emojiDict["emoji"] as? String ?? ""
-                    if !name.isEmpty {
-                        if name == currentUserId {
-                            // Update existing emoji for the same name (matching Android existingEmoji.setEmoji(newEmoji))
-                            emojiMap[name] = EmojiModel(name: name, emoji: newEmoji)
-                            isUpdated = true
-                        } else {
-                            emojiMap[name] = EmojiModel(name: name, emoji: emoji)
-                        }
-                    }
-                }
-            }
-            
-            // If not updated, add new entry (matching Android)
-            if !isUpdated {
-                emojiMap[currentUserId] = EmojiModel(name: currentUserId, emoji: newEmoji)
-            }
-            
-            // Update database only if changes are made (matching Android !emojiMap.isEmpty check)
-            if !emojiMap.isEmpty {
-                let emojiList = Array(emojiMap.values)
-                let emojiCountStr = String(emojiList.count)
-                
-                // Update receiver room (matching Android emojiRef.setValue)
-                database.child(emojiPath).setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] }) { error, _ in
-                    if error == nil {
-                        // Update emoji count (matching Android onCompleteListener)
-                        database.child("\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-                        database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
-                        database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-                    }
-                }
-            }
+
+        // #16g-2: reactions come from the phone's own history; add or change ours
+        var emojiMap: [String: EmojiModel] = [:]
+        for e in ChatSync.reactions(otherUid: contact.uid, modelId: messageId) {
+            emojiMap[e.name] = e.name == currentUserId ? EmojiModel(name: e.name, emoji: emojiCharacter) : e
         }
+        emojiMap[currentUserId] = EmojiModel(name: currentUserId, emoji: emojiCharacter)
+
+        let emojiList = Array(emojiMap.values)
+        ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId,
+                                  emojis: emojiList.map { ["name": $0.name, "emoji": $0.emoji] },
+                                  emojiCount: String(emojiList.count))
     }
     
     // Remove emoji from Firebase (matching Android emojiAdapterChatAdapter remove logic)
     private func removeEmoji(emojiCharacter: String) {
         let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let receiverUid = contact.uid
-        let receiverRoom = receiverUid + currentUserId
-        let senderRoom = currentUserId + receiverUid
         let messageId = message.id
-        
-        let database = Database.database().reference()
-        let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-        
-        database.child(emojiPath).observeSingleEvent(of: .value) { snapshot in
-            var emojiList: [EmojiModel] = []
-            let emojiKey = currentUserId + "_" + emojiCharacter
-            
-            if snapshot.exists(), let emojiArray = snapshot.value as? [[String: Any]] {
-                for emojiDict in emojiArray {
-                    let name = emojiDict["name"] as? String ?? ""
-                    let emoji = emojiDict["emoji"] as? String ?? ""
-                    let existingKey = name + "_" + emoji
-                    if existingKey != emojiKey {
-                        emojiList.append(EmojiModel(name: name, emoji: emoji))
-                    }
-                }
-            }
-            
-            let emojiCountStr = emojiList.isEmpty ? "" : String(emojiList.count)
-            
-            if emojiList.isEmpty {
-                // Insert empty emojiModel (matching Android)
-                let emptyList: [[String: String]] = [["name": "", "emoji": ""]]
-                database.child(emojiPath).setValue(emptyList)
-                database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emptyList)
-            } else {
-                database.child(emojiPath).setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
-                database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiModel").setValue(emojiList.map { ["name": $0.name, "emoji": $0.emoji] })
-            }
-            
-            // Update emoji count
-            database.child("\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-            database.child("\(Constant.CHAT)/\(senderRoom)/\(messageId)/emojiCount").setValue(emojiCountStr)
-        }
+
+        // #16g-2: reactions come from the phone's own history; remove ours
+        let emojiKey = currentUserId + "_" + emojiCharacter
+        let emojiList = ChatSync.reactions(otherUid: contact.uid, modelId: messageId)
+            .filter { $0.name + "_" + $0.emoji != emojiKey }
+        let emojiCountStr = emojiList.isEmpty ? "" : String(emojiList.count)
+        ChatSync.reactionsChanged(otherUid: contact.uid, modelId: messageId,
+                                  emojis: emojiList.isEmpty ? [["name": "", "emoji": ""]] : emojiList.map { ["name": $0.name, "emoji": $0.emoji] },
+                                  emojiCount: emojiCountStr)
     }
     
     // Emoji picker sheet (matching Android bottom_emoji_lyt)
@@ -19804,45 +18950,13 @@ extension ChattingScreen {
     
     // Load emoji reactions from Firebase (matching Android emojiRef.addValueEventListener)
     func loadEmojiReactions(for message: ChatMessage) {
-        isLoadingEmojiReactions = true
-        emojiReactionsList = []
-        
-        let currentUserId = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let receiverUid = contact.uid
-        let receiverRoom = receiverUid + currentUserId
-        let messageId = message.id
-        
-        let database = Database.database().reference()
-        let emojiPath = "\(Constant.CHAT)/\(receiverRoom)/\(messageId)/emojiModel"
-        
-        // Remove existing listener if any
-        removeEmojiReactionsListener()
-        
-        // Add listener for real-time updates
-        emojiReactionsListenerHandle = database.child(emojiPath).observe(.value) { snapshot in
-            var emojiList: [EmojiModel] = []
-            
-            if snapshot.exists(), let emojiArray = snapshot.value as? [[String: Any]] {
-                for emojiDict in emojiArray {
-                    let name = emojiDict["name"] as? String ?? ""
-                    let emoji = emojiDict["emoji"] as? String ?? ""
-                    if !name.isEmpty && !emoji.isEmpty {
-                        emojiList.append(EmojiModel(name: name, emoji: emoji))
-                    }
-                }
-            }
-            
-            emojiReactionsList = emojiList
-            isLoadingEmojiReactions = false
-        }
+        // #16g-2: who reacted comes from the phone's own history (no Firebase copy any more)
+        emojiReactionsList = ChatSync.reactions(otherUid: contact.uid, modelId: message.id)
+        isLoadingEmojiReactions = false
     }
     
     // Remove emoji reactions listener
     func removeEmojiReactionsListener() {
-        if let handle = emojiReactionsListenerHandle {
-            Database.database().reference().removeObserver(withHandle: handle)
-            emojiReactionsListenerHandle = nil
-        }
     }
 }
 

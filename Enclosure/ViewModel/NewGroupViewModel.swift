@@ -200,7 +200,7 @@ final class NewGroupViewModel: ObservableObject {
         selectedImage = image
         
         // Create compressed version (20% quality)
-        if let compressedData = image.jpegData(compressionQuality: 0.2) {
+        if let compressedData = image.scaledForUpload(maxDimension: UIImage.previewMaxDimension).jpegData(compressionQuality: 0.2) {
             let tempDir = FileManager.default.temporaryDirectory
             let compressedURL = tempDir.appendingPathComponent("temp_compressed_\(UUID().uuidString).jpg")
             
@@ -213,7 +213,7 @@ final class NewGroupViewModel: ObservableObject {
         }
         
         // Create full version (80% quality)
-        if let fullData = image.jpegData(compressionQuality: 0.8) {
+        if let fullData = image.scaledForUpload().jpegData(compressionQuality: 0.8) {
             let tempDir = FileManager.default.temporaryDirectory
             let fullURL = tempDir.appendingPathComponent("temp_full_\(UUID().uuidString).jpg")
             

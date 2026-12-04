@@ -8,7 +8,6 @@
 import Foundation
 import UIKit
 import UserNotifications
-import FirebaseDatabase
 
 /// Manages app icon badge count and syncs with Firebase notification counts
 class BadgeManager {
@@ -82,69 +81,17 @@ class BadgeManager {
         NSLog("📱 [BadgeManager] Badge cleared")
     }
     
-    // MARK: - Firebase Notification Count Sync
+    // MARK: - Chat unread count
     
-    /// Update notification count in Firebase for a specific chat
+    /// The chat was opened: its unread messages no longer count toward the app badge
     /// This is called when user opens a chat to reset unread count
     func clearNotificationCount(forUserUid userUid: String, currentUserUid: String, previousCount: Int) {
-        guard !userUid.isEmpty && !currentUserUid.isEmpty else {
-            NSLog("⚠️ [BadgeManager] Cannot clear notification count - invalid UIDs")
-            return
-        }
-        
-        let ref = Database.database().reference()
-        let path = "users/\(currentUserUid)/Contacts/\(userUid)/notification"
-        
-        NSLog("📱 [BadgeManager] Clearing notification count for user \(userUid)")
-        NSLog("📱 [BadgeManager] Firebase path: \(path)")
-        
-        ref.child(path).setValue(0) { error, _ in
-            if let error = error {
-                NSLog("🚫 [BadgeManager] Failed to clear notification count: \(error.localizedDescription)")
-            } else {
-                NSLog("✅ [BadgeManager] Notification count cleared in Firebase")
-                // Decrease app badge by the previous count
-                self.decrementBadge(by: previousCount)
-            }
-        }
+        // #16h-4: unread counts come from the chat list (server); only the app badge is local.
+        guard !userUid.isEmpty else { return }
+        decrementBadge(by: previousCount)
     }
     
-    /// Increment notification count in Firebase when new message arrives
-    /// This is called by NotificationService when notification is delivered
-    func incrementNotificationCount(forUserUid userUid: String, currentUserUid: String) {
-        guard !userUid.isEmpty && !currentUserUid.isEmpty else {
-            NSLog("⚠️ [BadgeManager] Cannot increment notification count - invalid UIDs")
-            return
-        }
-        
-        let ref = Database.database().reference()
-        let path = "users/\(currentUserUid)/Contacts/\(userUid)/notification"
-        
-        NSLog("📱 [BadgeManager] Incrementing notification count for user \(userUid)")
-        
-        // Get current count and increment
-        ref.child(path).getData { error, snapshot in
-            if let error = error {
-                NSLog("🚫 [BadgeManager] Failed to get current notification count: \(error.localizedDescription)")
-                // Set to 1 as fallback
-                ref.child(path).setValue(1)
-                return
-            }
-            
-            let currentCount = snapshot?.value as? Int ?? 0
-            let newCount = currentCount + 1
-            
-            ref.child(path).setValue(newCount) { error, _ in
-                if let error = error {
-                    NSLog("🚫 [BadgeManager] Failed to increment notification count: \(error.localizedDescription)")
-                } else {
-                    NSLog("✅ [BadgeManager] Notification count updated: \(currentCount) -> \(newCount)")
-                }
-            }
-        }
-    }
-    
-    // MARK: - Notification Center Integration
+// MARK: - Notification Center Integration
     
     /// Sync badge when notification is dismissed/removed
     func handleNotificationDismissed(withIdentifier identifier: String) {
@@ -196,39 +143,4 @@ class BadgeManager {
         }
     }
     
-    /// Called when app launches - optionally recalculate from Firebase
-    func recalculateBadgeFromFirebase(currentUserUid: String) {
-        guard !currentUserUid.isEmpty else {
-            NSLog("⚠️ [BadgeManager] Cannot recalculate badge - invalid user UID")
-            return
-        }
-        
-        let ref = Database.database().reference()
-        let path = "users/\(currentUserUid)/Contacts"
-        
-        NSLog("📱 [BadgeManager] Recalculating badge from Firebase...")
-        
-        ref.child(path).getData { error, snapshot in
-            if let error = error {
-                NSLog("🚫 [BadgeManager] Failed to fetch contacts for badge calculation: \(error.localizedDescription)")
-                return
-            }
-            
-            guard let contactsDict = snapshot?.value as? [String: [String: Any]] else {
-                NSLog("⚠️ [BadgeManager] No contacts found in Firebase")
-                self.clearBadge()
-                return
-            }
-            
-            var totalCount = 0
-            for (_, contactData) in contactsDict {
-                if let notificationCount = contactData["notification"] as? Int {
-                    totalCount += notificationCount
-                }
-            }
-            
-            NSLog("✅ [BadgeManager] Calculated total badge from Firebase: \(totalCount)")
-            self.setBadgeCount(totalCount)
-        }
-    }
 }

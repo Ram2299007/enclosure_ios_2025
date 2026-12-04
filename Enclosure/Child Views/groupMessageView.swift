@@ -857,7 +857,8 @@ struct GroupModel: Identifiable, Codable {
         name = item.group_name
         iconURL = item.group_icon
         messageType = GroupMessageType.fromAPI(item.data_type)
-        let trimmedMessage = item.l_msg?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // The server keeps no message text (WhatsApp model): the preview comes from this phone.
+        let trimmedMessage = (ChatSync.groupLastTextPreview(item.group_id) ?? item.l_msg)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if trimmedMessage.isEmpty {
             lastMessage = messageType.placeholderText
         } else {

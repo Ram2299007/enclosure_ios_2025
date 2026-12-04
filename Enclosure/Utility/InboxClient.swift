@@ -1,0 +1,433 @@
+import Foundation
+
+extension Notification.Name {
+    /// Posted after the local history changed. userInfo: "chatUids", "changed", "removed" ([String]).
+    static let inboxUpdated = Notification.Name("InboxClient.inboxUpdated")
+    /// Posted after a group's history on the phone changed. userInfo: "groupId", "modelId".
+    static let groupHistoryUpdated = Notification.Name("ChatSync.groupHistoryUpdated")
+}
+
+/// The user's message inbox on the realtime server (roadmap #16, store-and-forward).
+/// Same protocol and behaviour as Android Utils/InboxClient:
+/// - sending: saved locally as pending, then sent; "sent" marks it stored on the server;
+///   pending messages are resent after every reconnect (the server ignores duplicates);
+/// - receiving: each item is stored locally first and only then acknowledged, after which
+///   the server deletes it; "delivered" receipts, reactions and deletes are applied too.
+/// Authenticated with the session token from OTP login (UserDefaults "SESSION_TOKEN").
+final class InboxClient {
+    static let shared = InboxClient()
+
+    private static let url = URL(string: "wss://turn.enclosuremessenger.com/ws/call")!
+    private let queue = DispatchQueue(label: "InboxClient")
+    private let session = URLSession(configuration: .default)
+    private let store = LocalMessageStore.shared
+
+    // queue state
+    private var task: URLSessionWebSocketTask?
+    private var isOpen = false
+    private var connecting = false
+    private var attempt = 0
+    private var myUid = ""
+    private var pingTimer: DispatchSourceTimer?
+
+    private init() {}
+
+    /// Connect if logged in and not connected yet. Cheap to call often.
+    func start() {
+        queue.async { self.connectIfNeeded() }
+    }
+
+    /// Send a 1:1 message (its dictionary with Firebase/Android field names) through the inbox.
+    func sendMessage(_ body: [String: Any]) {
+        guard let modelId = body["modelId"] as? String, !modelId.isEmpty,
+              let to = body["receiverUid"] as? String, !to.isEmpty else { return }
+        var b = body
+        let ts = (b["timestamp"] as? Int64) ?? Int64(Date().timeIntervalSince1970 * 1000)
+        b["timestamp"] = ts
+        let from = b["uid"] as? String ?? ""
+        queue.async {
+            self.store.put(chatUid: to, modelId: modelId, fromUid: from, ts: ts,
+                           status: LocalMessageStore.statusPending, body: b)
+            self.connectIfNeeded()
+            if self.isOpen { self.sendFrame(modelId: modelId, to: to, body: b) }
+        }
+    }
+
+    /// Event about an existing message ("reaction" or "delete"); body must contain "modelId".
+    func sendEvent(to: String, kind: String, body: [String: Any]) {
+        guard !to.isEmpty else { return }
+        let id = "\(kind.prefix(2)):\(body["modelId"] as? String ?? ""):\(Int64(Date().timeIntervalSince1970 * 1000))"
+        guard let frame = LocalMessageStore.json(["t": "send", "id": id, "to": to, "kind": kind, "body": body]) else { return }
+        queue.async {
+            // Kept until the server answers "sent", so it survives the app being closed.
+            self.store.addEvent(id: id, frame: frame)
+            self.connectIfNeeded()
+            if self.isOpen { self.sendRaw(frame) }
+        }
+    }
+
+    // MARK: - Connection (queue)
+
+    private func connectIfNeeded() {
+        guard !isOpen, !connecting else { return }
+        let token = UserDefaults.standard.string(forKey: "SESSION_TOKEN") ?? ""
+        myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        guard !token.isEmpty, !myUid.isEmpty else {
+            NSLog("⚠️ [Inbox] No session token yet (log in again to get one)")
+            return
+        }
+        connecting = true
+        var request = URLRequest(url: Self.url)
+        request.setValue(token, forHTTPHeaderField: "X-Enclosure-Session")
+        let t = session.webSocketTask(with: request)
+        task = t
+        t.resume()
+        // No "opened" callback: the first frame is the subscription.
+        t.send(.string("{\"t\":\"inbox\"}")) { [weak self] error in
+            self?.queue.async {
+                guard let self = self, t === self.task else { return }
+                if error != nil { self.lost(t); return }
+                self.connecting = false
+                self.isOpen = true
+                self.attempt = 0
+                for (modelId, to, body) in self.store.pending(myUid: self.myUid) {
+                    self.sendFrame(modelId: modelId, to: to, body: body)
+                }
+                for frame in self.store.pendingEvents() { self.sendRaw(frame) }
+                self.startPing(t)
+                NSLog("✅ [Inbox] Connected")
+                E2EKeys.publishIfNeeded()   // #18: keep our public key on the server
+            }
+        }
+        receive(t)
+    }
+
+    private func receive(_ t: URLSessionWebSocketTask) {
+        t.receive { [weak self] result in
+            self?.queue.async {
+                guard let self = self, t === self.task else { return }
+                switch result {
+                case .success(let message):
+                    switch message {
+                    case .string(let s): self.onServerMessage(s)
+                    case .data(let d): if let s = String(data: d, encoding: .utf8) { self.onServerMessage(s) }
+                    @unknown default: break
+                    }
+                    self.receive(t)
+                case .failure:
+                    self.lost(t)
+                }
+            }
+        }
+    }
+
+    private func startPing(_ t: URLSessionWebSocketTask) {
+        pingTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 25, repeating: 25)
+        timer.setEventHandler { [weak self] in
+            t.sendPing { error in
+                guard error != nil else { return }
+                self?.queue.async { self?.lost(t) }
+            }
+        }
+        timer.resume()
+        pingTimer = timer
+    }
+
+    private func lost(_ t: URLSessionWebSocketTask) {
+        guard t === task else { return }
+        t.cancel(with: .goingAway, reason: nil)
+        task = nil
+        isOpen = false
+        connecting = false
+        pingTimer?.cancel()
+        pingTimer = nil
+        let delay = min(Double(1 << min(attempt, 4)), 15.0)
+        attempt += 1
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.connectIfNeeded() }
+    }
+
+    private func sendFrame(modelId: String, to: String, body: [String: Any]) {
+        guard let frame = LocalMessageStore.json(["t": "send", "id": modelId, "to": to, "kind": "msg", "body": body]) else { return }
+        sendRaw(frame)
+    }
+
+    /// #18b: every frame goes out end-to-end encrypted (E2EFrames). Queue only.
+    private func sendRaw(_ frame: String) {
+        guard let task = task else { return }
+        do {
+            task.send(.string(try E2EFrames.seal(myUid: myUid, frame: frame))) { _ in }
+        } catch {
+            scheduleResend()   // receiver's key unknown right now: it stays pending
+        }
+    }
+
+    private var resendScheduled = false
+    private var askedRetry = Set<String>()   // #18b-2 (queue)
+    private var resent = Set<String>()
+
+    private func scheduleResend() {
+        guard !resendScheduled else { return }
+        resendScheduled = true
+        queue.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self = self else { return }
+            self.resendScheduled = false
+            guard self.isOpen, self.task != nil else { return }   // reconnect resends everything anyway
+            for (modelId, to, body) in self.store.pending(myUid: self.myUid) {
+                self.sendFrame(modelId: modelId, to: to, body: body)
+            }
+            for frame in self.store.pendingEvents() { self.sendRaw(frame) }
+        }
+    }
+
+    // MARK: - Incoming (queue)
+
+    private func onServerMessage(_ text: String) {
+        guard let m = LocalMessageStore.dict(text) else { return }
+        switch m["t"] as? String {
+        case "sent":
+            if let id = m["id"] as? String {
+                if id.hasPrefix("re:") || id.hasPrefix("de:") || id.hasPrefix("ca:") { store.removeEvent(id: id) }
+                else {
+                    store.setStatus(modelId: id, status: LocalMessageStore.statusSent)
+                    onSent(id)
+                }
+            }
+        case "deliver":
+            onDeliver(m["items"] as? [[String: Any]] ?? [])
+        case "error":
+            NSLog("⚠️ [Inbox] Server error: \(m["error"] ?? "?") \(m["id"] ?? "")")
+        default:
+            break
+        }
+    }
+
+    /// The server has our message: no longer pending; the open chat stops its progress.
+    private func onSent(_ modelId: String) {
+        guard let chat = store.chatOf(modelId: modelId) else { return }
+        _ = DatabaseHelper.shared.removePendingMessage(modelId: modelId, receiverUid: chat)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .inboxUpdated, object: nil,
+                                            userInfo: ["chatUids": [chat], "sent": [modelId]])
+        }
+    }
+
+    private func onDeliver(_ items: [[String: Any]]) {
+        var ack: [String] = []
+        var chats = Set<String>(), changed = Set<String>(), removed = Set<String>()
+        for it in items {
+            guard let id = it["id"] as? String else { continue }
+            let from = it["from"] as? String ?? ""
+            let kind = it["kind"] as? String ?? ""
+            var body = it["body"] as? [String: Any] ?? [:]
+            switch E2EFrames.open(myUid: myUid, from: from, id: id, body: body) {   // #18b
+            case .body(let b): body = b
+            case .notNow:
+                NSLog("⚠️ [E2E] Sender key unknown right now; \(id) comes again later")
+                continue   // not acked
+            case .undecryptable:
+                NSLog("🚫 [E2E] Dropped \(kind) \(id) from \(from): cannot decrypt")
+                // #18b-2: probably sealed for our old key (new phone / reinstall): ask the
+                // sender to seal it again for the key we have now.
+                if kind == "msg", askedRetry.insert(id).inserted {
+                    sendEvent(to: from, kind: "retry", body: ["modelId": id])
+                }
+                ack.append(id)
+                continue
+            }
+            switch kind {
+            case "msg":
+                var ts = (body["timestamp"] as? NSNumber)?.int64Value ?? 0
+                if ts <= 0 { ts = (it["ts"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000) }
+                store.put(chatUid: from, modelId: id, fromUid: from, ts: ts,
+                          status: LocalMessageStore.statusReceived, body: body)
+                chats.insert(from)
+            case "delivered":
+                if let mid = body["id"] as? String { store.setStatus(modelId: mid, status: LocalMessageStore.statusDelivered) }
+            case "reaction":
+                let mid = body["modelId"] as? String ?? ""
+                let emojis = body["emojiModel"] as? [[String: String]] ?? []
+                if store.setReactions(chatUid: from, modelId: mid, emojiModel: emojis,
+                                      emojiCount: body["emojiCount"] as? String ?? "") {
+                    chats.insert(from); changed.insert(mid)
+                }
+            case "retry":
+                // #18b-2: the receiver couldn't decrypt our message; seal it again once.
+                let mid = body["modelId"] as? String ?? ""
+                if let own = store.ownMessage(chatUid: from, modelId: mid, myUid: myUid), resent.insert(mid).inserted {
+                    E2EKeys.forget(from)
+                    NSLog("🔁 [E2E] Re-sending \(mid) to \(from) for their new key")
+                    if isOpen { sendFrame(modelId: mid, to: from, body: own) }
+                }
+            case "delete":
+                let mid = body["modelId"] as? String ?? ""
+                store.delete(chatUid: from, modelId: mid)
+                chats.insert(from); removed.insert(mid)
+            case "call":
+                // #16h-2: call cancel/decline; not stored, the call code acts on it
+                let info: [String: Any] = ["from": from, "type": body["type"] as? String ?? "",
+                                           "video": body["video"] as? Bool ?? false,
+                                           "roomId": body["roomId"] as? String ?? "",
+                                           "ts": (it["ts"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000)]
+                NSLog("📞 [Inbox] call signal \(info["type"] ?? "") from \(from) room \(info["roomId"] ?? "")")
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .callSignal, object: nil, userInfo: info)
+                }
+            default:
+                break   // unknown kinds are acknowledged and ignored
+            }
+            ack.append(id)   // only after it is stored
+        }
+        if !ack.isEmpty, let frame = LocalMessageStore.json(["t": "ack", "ids": ack]) {
+            task?.send(.string(frame)) { _ in }
+        }
+        if !chats.isEmpty {
+            let info: [String: Any] = ["chatUids": Array(chats), "changed": Array(changed), "removed": Array(removed)]
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .inboxUpdated, object: nil, userInfo: info)
+            }
+            NSLog("📥 [Inbox] Stored \(items.count) item(s) for \(chats)")
+        }
+    }
+}
+
+/// Reactions and deletes on existing 1:1 messages (roadmap #16c), same as Android ChatSync.
+/// Since #16g-2 nothing is written to Firebase "chats": the history lives on the phones.
+enum ChatSync {
+    /// Our reaction list for a message changed (the full list after the change).
+    static func reactionsChanged(otherUid: String, modelId: String, emojis: [[String: String]], emojiCount: String) {
+        guard !otherUid.isEmpty, !modelId.isEmpty else { return }
+        if LocalMessageStore.shared.setReactions(chatUid: otherUid, modelId: modelId, emojiModel: emojis, emojiCount: emojiCount) {
+            NotificationCenter.default.post(name: .inboxUpdated, object: nil,
+                                            userInfo: ["chatUids": [otherUid], "changed": [modelId], "removed": []])
+        }
+        InboxClient.shared.sendEvent(to: otherUid, kind: "reaction",
+                                     body: ["modelId": modelId, "emojiModel": emojis, "emojiCount": emojiCount])
+    }
+
+    /// The reactions on a message, from the phone's own history (empty entries left out).
+    static func reactions(otherUid: String, modelId: String) -> [EmojiModel] {
+        guard let body = LocalMessageStore.shared.getMessage(chatUid: otherUid, modelId: modelId),
+              let list = body["emojiModel"] as? [[String: Any]] else { return [] }
+        return list.compactMap { d in
+            let name = d["name"] as? String ?? "", emoji = d["emoji"] as? String ?? ""
+            return name.isEmpty || emoji.isEmpty ? nil : EmojiModel(name: name, emoji: emoji)
+        }
+    }
+
+    // MARK: Groups (#16g-3): our group messages live on the phone too, under "grp:<groupId>"
+
+    static func groupChat(_ groupId: String) -> String { "grp:" + groupId }
+
+    /// WhatsApp model: the server keeps no message text, so the chat list preview comes from
+    /// this phone's history. Text of the newest message with this user, or nil when the newest
+    /// one is not a text message (the list then shows Photo/Video/... from dataType).
+    static func lastTextPreview(_ otherUid: String) -> String? {
+        guard let last = LocalMessageStore.shared.page(chatUid: otherUid, limit: 1).first,
+              (last["dataType"] as? String) == "Text" else { return nil }
+        return last["message"] as? String
+    }
+
+    /// Same as lastTextPreview for a group (our own group history on this phone).
+    static func groupLastTextPreview(_ groupId: String) -> String? {
+        guard let last = LocalMessageStore.shared.page(chatUid: groupChat(groupId), limit: 1).first,
+              (last["dataType"] as? String) == "Text" else { return nil }
+        return last["message"] as? String
+    }
+
+    private static let keyLock = NSLock()
+    private static var lastKeyTime: Int64 = 0
+    private static var lastKeyRandom = [Int](repeating: 0, count: 12)
+
+    /// #16h-4: a new message id made on the phone, same 20-char time-ordered format as the
+    /// Firebase push keys used before (same as Android ChatSync.newKey).
+    static func newKey() -> String {
+        let chars = Array("-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz")
+        keyLock.lock(); defer { keyLock.unlock() }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let sameMs = now == lastKeyTime
+        lastKeyTime = now
+        var id = [Character](repeating: "-", count: 20)
+        var t = now
+        for i in stride(from: 7, through: 0, by: -1) {
+            id[i] = chars[Int(t % 64)]
+            t /= 64
+        }
+        if !sameMs {
+            for i in 0..<12 { lastKeyRandom[i] = Int.random(in: 0..<64) }
+        } else {
+            var i = 11
+            while i >= 0 && lastKeyRandom[i] == 63 { lastKeyRandom[i] = 0; i -= 1 }
+            if i >= 0 { lastKeyRandom[i] += 1 }
+        }
+        for i in 0..<12 { id[8 + i] = chars[lastKeyRandom[i]] }
+        return String(id)
+    }
+
+    /// Firebase push keys carry their creation time (ms) in the first 8 characters.
+    static func pushKeyTime(_ key: String) -> Int64? {
+        let chars = Array("-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz")
+        let k = Array(key)
+        guard k.count >= 8 else { return nil }
+        var t: Int64 = 0
+        for c in k[0..<8] {
+            guard let v = chars.firstIndex(of: c) else { return nil }
+            t = t * 64 + Int64(v)
+        }
+        return (t > 1_400_000_000_000 && t < 4_000_000_000_000) ? t : nil
+    }
+
+    /// A group message of ours (sent, or imported from the old Firebase copy). Firebase field names.
+    static func groupMessageSaved(groupId: String, modelId: String, body: [String: Any], ts: Int64) {
+        guard !groupId.isEmpty, !modelId.isEmpty else { return }
+        var b = body
+        b["modelId"] = modelId
+        b["timestamp"] = ts
+        LocalMessageStore.shared.put(chatUid: groupChat(groupId), modelId: modelId,
+                                     fromUid: b["uid"] as? String ?? "", ts: ts,
+                                     status: LocalMessageStore.statusSent, body: b)
+    }
+
+    static func groupHas(groupId: String, modelId: String) -> Bool {
+        LocalMessageStore.shared.getMessage(chatUid: groupChat(groupId), modelId: modelId) != nil
+    }
+
+    static func groupMessageDeleted(groupId: String, modelId: String) {
+        LocalMessageStore.shared.delete(chatUid: groupChat(groupId), modelId: modelId)
+    }
+
+    static func groupCleared(groupId: String) {
+        LocalMessageStore.shared.clearChat(chatUid: groupChat(groupId))
+    }
+
+    static func groupReactions(groupId: String, modelId: String) -> [EmojiModel] {
+        reactions(otherUid: groupChat(groupId), modelId: modelId)
+    }
+
+    /// Our own reactions on our own group message (they stay on this phone, as before).
+    static func groupReactionsChanged(groupId: String, modelId: String, emojis: [EmojiModel]) {
+        let list = emojis.isEmpty ? [["name": "", "emoji": ""]] : emojis.map { ["name": $0.name, "emoji": $0.emoji] }
+        LocalMessageStore.shared.setReactions(chatUid: groupChat(groupId), modelId: modelId,
+                                              emojiModel: list, emojiCount: emojis.isEmpty ? "" : String(emojis.count))
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .groupHistoryUpdated, object: nil,
+                                            userInfo: ["groupId": groupId, "modelId": modelId])
+        }
+    }
+
+    /// The user cleared a whole chat: its history goes from the phone too.
+    static func chatCleared(otherUid: String) {
+        LocalMessageStore.shared.clearChat(chatUid: otherUid)
+    }
+
+    static func deletedLocally(otherUid: String, modelId: String) {
+        LocalMessageStore.shared.delete(chatUid: otherUid, modelId: modelId)
+    }
+
+    /// We deleted our own message for everyone: the other person's phone removes it too.
+    static func deletedForEveryone(otherUid: String, modelId: String) {
+        deletedLocally(otherUid: otherUid, modelId: modelId)
+        InboxClient.shared.sendEvent(to: otherUid, kind: "delete", body: ["modelId": modelId])
+    }
+}

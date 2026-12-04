@@ -12,6 +12,8 @@ final class CashfreePaymentService: NSObject, CFResponseDelegate {
     private override init() {}
 
     private var onComplete: ((Bool, String) -> Void)?
+    /// Set from the server's "cf_env" before a premium payment (SANDBOX until Cashfree goes live).
+    var useProduction = false
 
     /// Launch Cashfree Web Checkout from any view context
     func startPayment(sessionId: String,
@@ -25,7 +27,7 @@ final class CashfreePaymentService: NSObject, CFResponseDelegate {
             let cfSession = try CFSession.CFSessionBuilder()
                 .setOrderID(orderId)
                 .setPaymentSessionId(sessionId)
-                .setEnvironment(.SANDBOX)
+                .setEnvironment(useProduction ? .PRODUCTION : .SANDBOX)
                 .build()
 
             let cfTheme = try CFTheme.CFThemeBuilder()

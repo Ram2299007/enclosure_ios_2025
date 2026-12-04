@@ -8,7 +8,6 @@
 import SwiftUI
 import AVFoundation
 import Photos
-import FirebaseStorage
 
 struct GroupCameraGalleryView: View {
     let group: GroupModel
@@ -55,8 +54,8 @@ struct GroupCameraGalleryView: View {
                 return
             }
             
-            let image = UIImage(data: data)
-            let jpegData = image?.jpegData(compressionQuality: 0.85) ?? data
+            let image = UIImage(data: data)?.scaledForUpload()
+            let jpegData = image?.jpegData(compressionQuality: UIImage.uploadJPEGQuality) ?? data
             let width = image?.cgImage?.width ?? Int(asset.pixelWidth)
             let height = image?.cgImage?.height ?? Int(asset.pixelHeight)
             completion(.success((jpegData, width, height)))
@@ -66,8 +65,8 @@ struct GroupCameraGalleryView: View {
     private func uploadImageFileToFirebase(data: Data, remoteFileName: String, completion: @escaping (Result<String, Error>) -> Void) {
         // Use GROUPCHAT constant and group.groupId for storage path
         let storagePath = "\(Constant.GROUPCHAT)/\(group.groupId)/\(remoteFileName)"
-        let ref = Storage.storage().reference().child(storagePath)
-        let metadata = StorageMetadata()
+        let ref = MediaStorage.reference().child(storagePath)
+        let metadata = MediaStorageMetadata()
         metadata.contentType = "image/jpeg"
         
         var bgTask: UIBackgroundTaskIdentifier = .invalid
