@@ -2740,6 +2740,7 @@ class ApiService {
     func postAdvertisement(uid: String, country: String, category: String,
                            title: String, description: String, link: String,
                            budget: String, duration: String, states: String,
+                           orderId: String,
                            mediaData: [Data] = [],
                            completion: @escaping (Bool, String) -> Void) {
         let endpoint = Constant.baseURL + "post_advertise"
@@ -2748,7 +2749,9 @@ class ApiService {
             for (key, val) in [
                 "uid": uid, "country": country, "category": category,
                 "title": title, "description": description, "link": link,
-                "budget": budget, "duration": duration, "states": states
+                "budget": budget, "duration": duration, "states": states,
+                // the server posts the ad only against this paid order (exactly budget x duration, once)
+                "order_id": orderId
             ] {
                 if let d = val.data(using: .utf8) { form.append(d, withName: key) }
             }

@@ -1077,7 +1077,8 @@ struct PostAdvertiseView: View {
         ApiService.shared.postAdvertisement(
             uid: uid, country: selectedCountry, category: selectedCategory,
             title: title, description: description, link: link,
-            budget: budget, duration: duration, states: states, mediaData: mediaData
+            budget: budget, duration: duration, states: states,
+            orderId: cashfreeOrderId, mediaData: mediaData
         ) { success, message in
             DispatchQueue.main.async {
                 isPosting = false
