@@ -36,7 +36,7 @@ struct messageLmtView: View {
             VStack(spacing: 0) {
                 // Back arrow header (shown when isBackHeaderVisible is true)
                 // Android: marginStart="20dp", marginTop="15dp", marginEnd="10dp"
-                if isBackHeaderVisible {
+                Group {
                     HStack(spacing: 0) {
                         Button(action: handleBackTap) {
                             ZStack {
@@ -66,11 +66,22 @@ struct messageLmtView: View {
                         .buttonStyle(.plain)
                         .padding(.trailing, 5) // marginEnd="5dp" for the button container
                         
-                        Spacer()
+                        // Same as Android: the search field opens here, right of "<", and the
+                        // icon stays at the right of this row to close it.
+                        if isSearchActive {
+                            searchField
+                                .padding(.leading, 8)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        } else {
+                            Spacer()
+                        }
+                        searchButton
+                            .padding(.trailing, 10)
                     }
                     .padding(.leading, 20) // marginStart="20dp"
                     .padding(.trailing, 10) // marginEnd="10dp"
                     .padding(.top, 10) // marginTop="15dp"
+                    .fullScreenRow(visible: isBackHeaderVisible)
                 }
 
                 // Header text
@@ -89,60 +100,12 @@ struct messageLmtView: View {
                 // Android: layout_below="@id/create", layout_marginTop="15dp"
                 HStack(spacing: 0) {
                     Spacer()
-                    if isSearchActive {
-                        HStack {
-                            Rectangle()
-                                .fill(Color(hex: Constant.themeColor)) // Use original theme color in both light and dark mode
-                                .frame(width: 1, height: 19.24)
-                                .padding(.leading, 13)
-                            TextField("Search Name or Number", text: $searchText)
-                                .font(.custom("Inter18pt-Regular", size: 15))
-                                .foregroundColor(Color("TextColor"))
-                                .padding(.leading, 13)
-                                .textFieldStyle(PlainTextFieldStyle())
-                                .focused($isSearchFieldFocused)
-                                .onChange(of: searchText) { newValue in
-                                    viewModel.filterChatList(searchText: newValue)
-                                }
-                        }
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
-                    Button(action: {
-                        withAnimation {
-                            isSearchActive.toggle()
-                            if !isSearchActive {
-                                searchText = ""
-                                viewModel.filterChatList(searchText: "")
-                            }
-                            if isSearchActive {
-                                isMainContentVisible = false
-                                isTopHeaderVisible = true
-                                isBackHeaderVisible = true
-                                isScrollEnabled = true
-                            }
-                        }
-
-                        if isSearchActive {
-                            DispatchQueue.main.async {
-                                isSearchFieldFocused = true
-                            }
-                        } else {
-                            hideKeyboard()
-                        }
-                    }) {
-                        Image("search")
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 20, height: 20)
-                            .padding(10)
-                    }
-                    .frame(width: 40, height: 40)
-                    .background(Color.clear)
-                    .clipShape(Circle())
-                    .buttonStyle(CircularRippleStyle())
+                    searchButton
                     .padding(.trailing, 20) // marginEnd="20dp"
                 }
                 .padding(.top, 15) // layout_marginTop="15dp"
+                // Full screen: the icon has moved up beside "<" (Android pullSearchIntoBackRow).
+                .fullScreenRow(visible: !isBackHeaderVisible)
 
                 // Label section with A-Z - positioned on left side
                 // Android: layout_marginLeft="20dp", marginTop="15dp", marginRight="15dp", marginBottom="10dp"
@@ -199,6 +162,7 @@ struct messageLmtView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 0) {
                         LazyVStack(spacing: 0) {
                             ForEach(viewModel.filteredChatList, id: \.uid) { chat in
                                 ContactCardView(viewModel: viewModel, chat: chat, isSettingAllUsersLimit: $isSettingAllUsersLimit, selectedFriendId: $selectedFriendId)
@@ -207,35 +171,22 @@ struct messageLmtView: View {
                         }
                         .padding(.bottom, 20)
                         .frame(maxHeight: .infinity, alignment: .top)
+                        }
+                        .fullScreenPullDownProbe()
                     }
                     .scrollDisabled(!isScrollEnabled)
-                    .gesture(
+                    .fullScreenPullDown(enabled: isScrollEnabled) { exitFullScreen() }
+                    .simultaneousGesture(
                         DragGesture()
                             .onChanged { value in
-                                dragOffset = value.translation
+                                _ = value   // no per-frame state: it re-rendered the whole tab while dragging
                             }
                             .onEnded { value in
-                                withAnimation(.easeInOut(duration: 0.30)) {
-                                    if value.translation.height < -50 {
-                                        isStretchedUp = true
-                                        isMainContentVisible = false
-                                        isBackHeaderVisible = true
-                                        isScrollEnabled = true
-                                        isTopHeaderVisible = true
-                                    } else if value.translation.height > 50 {
-                                        isPressed = true
-                                        isStretchedUp = false
-                                        isMainContentVisible = true
-                                        isTopHeaderVisible = false
-                                        withAnimation(.easeInOut(duration: 0.30)) {
-                                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                                                isBackHeaderVisible = false
-                                                isPressed = false
-                                                isScrollEnabled = false
-                                            }
-                                        }
-                                    }
-                                    dragOffset = .zero
+                                // Swipe up from the header only. Back to the header is the pull
+                                // from the top (.fullScreenPullDown): a drag down while reading
+                                // used to bring the header back by accident.
+                                if !isStretchedUp && value.translation.height < -50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
+                                    enterFullScreen()
                                 }
                             }
                     )
@@ -250,30 +201,11 @@ struct messageLmtView: View {
         .gesture(
             DragGesture()
                 .onChanged { value in
-                    dragOffset = value.translation
+                    _ = value   // no per-frame state: it re-rendered the whole tab while dragging
                 }
                 .onEnded { value in
-                    withAnimation(.easeInOut(duration: 0.30)) {
-                        if value.translation.height < -50 {
-                            isStretchedUp = true
-                            isMainContentVisible = false
-                            isBackHeaderVisible = true
-                            isScrollEnabled = true
-                            isTopHeaderVisible = true
-                        } else if value.translation.height > 50 {
-                            isPressed = true
-                            isStretchedUp = false
-                            isMainContentVisible = true
-                            isTopHeaderVisible = false
-                            withAnimation(.easeInOut(duration: 0.30)) {
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                                    isBackHeaderVisible = false
-                                    isPressed = false
-                                    isScrollEnabled = false
-                                }
-                            }
-                        }
-                        dragOffset = .zero
+                    if !isStretchedUp && value.translation.height < -50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
+                        enterFullScreen()
                     }
                 }
         )
@@ -319,19 +251,7 @@ struct messageLmtView: View {
             isScrollEnabled = false
         }
 
-        withAnimation {
-            isPressed = true
-            isStretchedUp = false
-            isMainContentVisible = true
-            isTopHeaderVisible = false
-            withAnimation(.easeInOut(duration: 0.30)) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    isBackHeaderVisible = false
-                    isPressed = false
-                    isScrollEnabled = false
-                }
-            }
-        }
+        exitFullScreen()
     }
     
     private func getMainvectorTintColor(for themeColor: String) -> Color {
@@ -363,6 +283,83 @@ struct messageLmtView: View {
         default:
             return Color(hex: "#01253B")
         }
+    }
+
+    /// Header, "<" row and list in one animation (Android: one animator). The "<" row used to be
+    /// removed 0.1s later outside any animation, so it was cut off mid-motion.
+    private func enterFullScreen() {
+        withAnimation(.easeInOut(duration: 0.30)) {
+            isStretchedUp = true
+            isMainContentVisible = false
+            isBackHeaderVisible = true
+            isScrollEnabled = true
+            isTopHeaderVisible = true
+        }
+    }
+
+    private func exitFullScreen() {
+        withAnimation(.easeInOut(duration: 0.30)) {
+            isStretchedUp = false
+            isMainContentVisible = true
+            isTopHeaderVisible = false
+            isBackHeaderVisible = false
+            isScrollEnabled = false
+        }
+        isPressed = false
+    }
+
+    /// Search field (Android searchLytNew): blue bar + "Search Name or Number".
+    private var searchField: some View {
+        HStack(spacing: 0) {
+            Rectangle()
+                .fill(Color(hex: Constant.themeColor))
+                .frame(width: 1, height: 19.24)
+            TextField("Search Name or Number", text: $searchText)
+                .font(.custom("Inter18pt-Regular", size: 15))
+                .foregroundColor(Color("TextColor"))
+                .padding(.leading, 13)
+                .textFieldStyle(PlainTextFieldStyle())
+                .focused($isSearchFieldFocused)
+                .onChange(of: searchText) { newValue in
+                    viewModel.filterChatList(searchText: newValue)
+                }
+        }
+    }
+
+    /// Search icon: in its own row with the header open, beside "<" in full screen.
+    private var searchButton: some View {
+        Button(action: {
+            if isSearchActive {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isSearchActive = false
+                    searchText = ""
+                }
+                viewModel.filterChatList(searchText: "")
+                hideKeyboard()
+                return
+            }
+            withAnimation(.easeInOut(duration: 0.30)) {
+                isSearchActive = true
+                isStretchedUp = true
+                isMainContentVisible = false
+                isTopHeaderVisible = true
+                isBackHeaderVisible = true
+                isScrollEnabled = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                isSearchFieldFocused = true
+            }
+        }) {
+            Image("search")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 20, height: 20)
+                .padding(10)
+        }
+        .frame(width: 40, height: 40)
+        .background(Color.clear)
+        .clipShape(Circle())
+        .buttonStyle(CircularRippleStyle())
     }
 }
 

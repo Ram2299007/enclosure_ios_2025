@@ -14,6 +14,8 @@ struct MainActivityOld: View {
     @State private var isVStackVisible = false
     @State private var isTopHeaderVisible = false
     @State private var isMainContentVisible = true
+    /// Height of the logo row above the header curve (for the full-screen fold, see body).
+    @State private var logoRowHeight: CGFloat = 0
     @State private var showNameDialog = false
     @State private var showInviteScreen = false
     @State private var currentBackgroundImage = "bg"
@@ -740,7 +742,11 @@ struct MainActivityOld: View {
                 }
                 #endif
 
-                if(isMainContentVisible){
+                // Home header: always in the layout. Full screen folds it up from the top into the
+                // status strip in the same animation as the tab's "<" row and list (Android: one
+                // animator sizing linearMain). It used to be removed at once, so the list and the
+                // tab's rows moved on their own and a half-faded band slid over the list.
+                VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         if !isSearchActive {
                             VStack(spacing: 0) {
@@ -789,13 +795,20 @@ struct MainActivityOld: View {
                             headerTrailingIcons
                         }
                     }
+                    .background(
+                        GeometryReader { g in
+                            Color.clear
+                                .onAppear { logoRowHeight = g.size.height }
+                                .onChange(of: g.size.height) { logoRowHeight = $0 }
+                        }
+                    )
 
                     // main container — ZStack so background and content share same clip (inner stays inside bg/mainvector)
                     ZStack(alignment: .top) {
                         // 1) Background fills entire header so content never spills outside
                         // One shape for open and closed: the wave keeps its size, only the flat
                         // part below grows or shrinks (no more stretched "bg" while collapsing).
-                        HeaderCurveShape(waveHeight: 128)
+                        HeaderCurveShape(waveHeight: 128, flatness: isMainContentVisible ? 0 : 1)
                             .fill(backgroundTintColor)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -832,6 +845,14 @@ struct MainActivityOld: View {
 
 
                 }
+                // Height computed, not measured: the header's own height changes every frame while
+                // it opens or closes, and a measured height would trail it by a frame (jitter).
+                .frame(height: isMainContentVisible
+                       ? (logoRowHeight > 0 ? logoRowHeight + effectiveHeaderHeight + (showNetworkLoader ? 3 : 0) : nil)
+                       : 0,
+                       alignment: .bottom)
+                .clipped()
+                .allowsHitTesting(isMainContentVisible)
                 
 
 
@@ -917,7 +938,7 @@ struct MainActivityOld: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: 10)
                             .background(backgroundTintColor) // Use appThemeColor in light mode, darker tint in dark mode
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                            .transition(.opacity)
                     }
                 }
                 
@@ -2984,9 +3005,17 @@ struct NetworkLoaderBar: View {
 /// closing the header is one smooth motion. Below `waveHeight` the wave is squeezed to fit.
 struct HeaderCurveShape: Shape {
     var waveHeight: CGFloat
+    /// 0 = normal wave, 1 = flat (full screen). Animated, so the curve rises and flattens while the
+    /// header folds up, like Android's HeaderCurveDrawable.setFlatness.
+    var flatness: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { flatness }
+        set { flatness = newValue }
+    }
 
     func path(in rect: CGRect) -> Path {
-        let h = min(waveHeight, rect.height)
+        let h = max(0.001, min(waveHeight, rect.height) * (1 - flatness))
         let sx = rect.width / 360, sy = h / 104
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
         // one outline: right edge down to the bottom, the wave along the top, left edge down

@@ -86,22 +86,16 @@ struct groupMessageView: View {
                 // Only apply drag gesture when not stretched up to avoid interfering with scrolling
                 !isStretchedUp ? DragGesture()
                     .onChanged { value in
-                        dragOffset = value.translation
+                        _ = value   // no per-frame state: it re-rendered the whole tab while dragging
                     }
                     .onEnded { value in
-                        if value.translation.height < -50 {
-                            withAnimation(.easeInOut(duration: 0.45)) {
+                        if value.translation.height < -50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
+                            withAnimation(.easeInOut(duration: 0.30)) {
                                 isStretchedUp = true
                                 isMainContentVisible = false
                                 isBackHeaderVisible = true
                                 isTopHeaderVisible = true
                             }
-                        } else if value.translation.height > 50 {
-                            // For drag gesture, check if back action is not in progress
-                            guard !isBackActionInProgress && isBackButtonEnabled else { return }
-                            isBackActionInProgress = true
-                            isBackButtonEnabled = false
-                            handleSwipeDown()
                         }
                         dragOffset = .zero
                     } : nil
@@ -182,16 +176,16 @@ struct groupMessageView: View {
     
     private var header: some View {
            Group {
-               if isBackHeaderVisible {
-                   HStack(spacing: 12) {
-                       backArrowButton()
-                           .frame(width: 40, height: 40)
-                       
-                   }
-                   .padding(.horizontal, 20)
-                   .padding(.top, 10)
-                   .padding(.bottom, 24)
-           }
+               // Always in the layout; its height follows full screen (Android applyBackRows)
+               HStack(spacing: 12) {
+                   backArrowButton()
+                       .frame(width: 40, height: 40)
+                   Spacer()
+               }
+               .padding(.horizontal, 20)
+               .padding(.top, 10)
+               .padding(.bottom, 24)
+               .fullScreenRow(visible: isBackHeaderVisible)
        }
    }
     
@@ -223,6 +217,13 @@ struct groupMessageView: View {
                             }
                         }
                         .padding(.top, 5)
+                        .fullScreenPullDownProbe()
+                    }
+                    .fullScreenPullDown(enabled: isStretchedUp) {
+                        guard !isBackActionInProgress && isBackButtonEnabled else { return }
+                        isBackActionInProgress = true
+                        isBackButtonEnabled = false
+                        handleSwipeDown()
                     }
                 }
             }
@@ -475,26 +476,18 @@ extension groupMessageView {
     }
     
     private func handleSwipeDown() {
-        // First animation: collapse the view and show main content
-        withAnimation(.easeInOut(duration: 0.45)) {
-            isPressed = true
+        // Header, "<" row and list in one 0.30s animation, like Android's single animator and
+        // the other tabs (this one used 0.45s and hid the row 0.1s later: the list jumped twice).
+        withAnimation(.easeInOut(duration: 0.30)) {
             isStretchedUp = false
             isMainContentVisible = true
             isTopHeaderVisible = false
+            isBackHeaderVisible = false
         }
-        
-        // Second animation: hide back header and reset pressed state
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            withAnimation(.easeInOut(duration: 0.45)) {
-                self.isBackHeaderVisible = false
-                self.isPressed = false
-            }
-            
-            // Reset flags after animation completes
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                self.isBackActionInProgress = false
-                self.isBackButtonEnabled = true
-            }
+        isPressed = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            self.isBackActionInProgress = false
+            self.isBackButtonEnabled = true
         }
     }
     

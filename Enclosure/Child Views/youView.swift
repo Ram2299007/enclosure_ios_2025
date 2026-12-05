@@ -42,7 +42,8 @@ struct youView: View {
             VStack(spacing: 0) {
 
 
-                if youView {
+                // "<" row: always in the layout, its height follows full screen (Android applyBackRows)
+                Group {
                     HStack(spacing: 0) {
                     Button(action: handleBackArrowTap) {
                         ZStack {
@@ -78,6 +79,7 @@ struct youView: View {
                     .padding(.trailing, 10)
                     .padding(.top, 10)
                     .padding(.bottom, 30)
+                    .fullScreenRow(visible: youView)
                 }
 
                 //TODO: From here main content start
@@ -180,29 +182,34 @@ struct youView: View {
             .padding(.top,15)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.clear.contentShape(Rectangle())) // Make whole area touchable
-            .gesture(
-                DragGesture()
-                    .onChanged { value in
-                        dragOffset = value.translation
-                    }
-                    .onEnded { value in
-                        if value.translation.height < -50 {
-                            withAnimation(.easeInOut(duration: 0.45)) {
-                                // Stretched upward
-                                isStretchedUp = true
-                                isMainContentVisible = false
-                                print("Stretched upward!")
-                                youView = true
-                                isTopHeaderVisible = true
-                            }
-                        } else if value.translation.height > 50 {
-                            handleSwipeDown()
-                        }
-                        dragOffset = .zero
-                    }
-            )
             .animation(.spring(), value: dragOffset)
+            .fullScreenPullDownProbe()
         }
+        .fullScreenPullDown(enabled: isStretchedUp) { handleSwipeDown() }
+        // On the scroll view, not its content: a drag gesture on the content (even simultaneous)
+        // kept the scroll view from moving, so pulling down never reached .fullScreenPullDown.
+        .simultaneousGesture(
+            DragGesture()
+                .onChanged { value in
+                    _ = value   // no per-frame state: it re-rendered the whole tab while dragging
+                }
+                .onEnded { value in
+                    let vertical = abs(value.translation.height) > 2 * abs(value.translation.width)
+                    if !isStretchedUp && value.translation.height < -50 && vertical {
+                        withAnimation(.easeInOut(duration: 0.30)) {
+                            isStretchedUp = true
+                            isMainContentVisible = false
+                            youView = true
+                            isTopHeaderVisible = true
+                        }
+                    } else if isStretchedUp && value.translation.height > 72 && vertical {
+                        // This page is shorter than the screen, so it is always at its top: a
+                        // 72pt pull down brings the header back (Android: 72dp pull).
+                        handleSwipeDown()
+                    }
+                    dragOffset = .zero
+                }
+        )
         // Ensure native back-swipe stays enabled for pushes from this screen
         .background(NavigationGestureEnabler())
         .onAppear {
@@ -232,19 +239,17 @@ extension youView {
     }
     
     private func handleSwipeDown() {
-        withAnimation(.easeInOut(duration: 0.45)) {
-            isPressed = true
+        // Header, "<" row and page in one 0.30s animation like Android and the other tabs. It used
+        // 0.45s and hid the row 0.1s later, so the page jumped twice (the flicker on this tab).
+        withAnimation(.easeInOut(duration: 0.30)) {
             isStretchedUp = false
             isMainContentVisible = true
             isTopHeaderVisible = false
+            youView = false
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            withAnimation(.easeInOut(duration: 0.45)) {
-                youView = false
-                isPressed = false
-            }
-        }
+        isPressed = false
     }
+
 
     private func applyProfileData(from newProfile: GetProfileModel?) {
         guard let newProfile = newProfile else { return }

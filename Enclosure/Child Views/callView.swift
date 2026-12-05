@@ -75,45 +75,51 @@ struct callView: View {
                 .ignoresSafeArea()
             
         VStack(spacing: 0) {
-                // Back arrow layout (backlyt) - initially hidden
-                if isBackLayoutVisible {
+                // Back arrow layout (backlyt): height follows full screen (Android applyBackRows)
+                Group {
                     HStack(spacing: 0) {
                         // Back arrow button
                         backArrowButton()
                             .padding(.leading, 20)
                             .padding(.trailing, 5)
-                        
-                        Spacer()
-                        
-                        // Menu button (3 dots) — native iOS Menu (no dialog box)
-                        Menu {
-                            Button(action: { showClearLogDialog = true }) {
-                                Label("Clear Log", systemImage: "trash")
+
+                        // Same as Android: the search field opens here, right of "<" (blue bar,
+                        // "Search Name or Number"); Last / A-Z / menu stay in their row below.
+                        if isSearchVisible {
+                            HStack(spacing: 0) {
+                                Rectangle()
+                                    .fill(Color(hex: Constant.themeColor))
+                                    .frame(width: 1, height: 19.24)
+                                TextField("Search Name or Number", text: $searchText)
+                                    .font(.custom("Inter18pt-Medium", size: 15))
+                                    .foregroundColor(Color("TextColor"))
+                                    .focused($isSearchFieldFocused)
+                                    .textInputAutocapitalization(.never)
+                                    .disableAutocorrection(true)
+                                    .padding(.leading, 13)
+                                if !searchText.isEmpty {
+                                    Button(action: { searchText = "" }) {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundColor(Color("gray3"))
+                                            .font(.system(size: 16))
+                                    }
+                                    .padding(.horizontal, 4)
+                                }
                             }
-                            Button(action: { showBlockUserSheet = true }) {
-                                Label("Block User", systemImage: "person.fill.xmark")
-                            }
-                        } label: {
-                            VStack(spacing: 3) {
-                                Circle()
-                                    .fill(Color("menuPointColor"))
-                                    .frame(width: 4, height: 4)
-                                Circle()
-                                    .fill(themeColor) // Dynamic theme color
-                                    .frame(width: 4, height: 4)
-                                Circle()
-                                    .fill(Color(red: 0x9E/255, green: 0xA6/255, blue: 0xB9/255))
-                                    .frame(width: 4, height: 4)
-                            }
-                            .frame(width: 36, height: 36)
-                            .background(.ultraThinMaterial, in: Circle())
+                            .padding(.leading, 8)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        } else {
+                            Spacer()
                         }
-                        .frame(width: 40, height: 40)
-                        .padding(.trailing, 10)
+
+                        // The search icon stays at the right and opens / closes the field.
+                        if selectedTab == .contact && !isShowingCallHistory {
+                            searchIconButton()
+                        }
                     }
                     .frame(height: 50)
                     .padding(.top, 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .fullScreenRow(visible: isBackLayoutVisible)
                 }
                 
                 if isShowingCallHistory, let selectedHistoryContact {
@@ -125,44 +131,21 @@ struct callView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
+                // Header open, A-Z: the search icon in its own row above Last / A-Z, on the right
+                // (Android's searchData row). In full screen it moves into the "<" row above.
+                HStack(spacing: 0) {
+                    Spacer()
+                    searchIconButton()
+                }
+                .padding(.top, 10)
+                .fullScreenRow(visible: !isBackLayoutVisible && selectedTab == .contact && !isSearchVisible && !isShowingCallHistory)
+
                 // ── Single toolbar row (mirrors inviteScreen.swift search pattern)
                 if !isShowingCallHistory {
                     HStack(spacing: 0) {
 
-                        if isSearchVisible {
-                            // ── Search active: [←]  [text field ────────────]  [✕]  [⋮]
-                            Button(action: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    isSearchVisible = false
-                                    searchText = ""
-                                }
-                                hideKeyboard()
-                            }) {
-                                Image(systemName: "arrow.left")
-                                    .font(.system(size: 16, weight: .medium))
-                                    .foregroundColor(Color("TextColor"))
-                                    .frame(width: 36, height: 36)
-                            }
-
-                            TextField("Search name or number", text: $searchText)
-                                .font(.custom("Inter18pt-Medium", size: 15))
-                                .foregroundColor(Color("TextColor"))
-                                .focused($isSearchFieldFocused)
-                                .textInputAutocapitalization(.never)
-                                .disableAutocorrection(true)
-                                .padding(.leading, 6)
-
-                            if !searchText.isEmpty {
-                                Button(action: { searchText = "" }) {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundColor(Color("gray3"))
-                                        .font(.system(size: 16))
-                                }
-                                .padding(.trailing, 4)
-                            }
-
-                        } else {
-                            // ── Normal: [Last]  [A-Z]  [Spacer]  [🔍]  [⋮]
+                        Group {
+                            // [Last]  [A-Z]  [Spacer]  [⋮] (search lives in the row above, like Android)
                             Button(action: { handleLogTabClick() }) {
                                 Text("Last")
                                     .font(.custom("Inter18pt-Medium", size: 12))
@@ -186,56 +169,33 @@ struct callView: View {
 
                             Spacer()
 
-                            // Search icon — only on A-Z tab
-                            if selectedTab == .contact {
-                                Button(action: {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        isSearchVisible = true
-                                        isMainContentVisible = false
-                                        isTopHeaderVisible = true
-                                        isBackLayoutVisible = true
-                                        isButtonVisible = true
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        isSearchFieldFocused = true
-                                    }
-                                }) {
-                                    Image("search")
-                                        .resizable()
-                                        .scaledToFit()
-                                        .frame(width: 20, height: 20)
-                                }
-                                .frame(width: 36, height: 36)
-                            }
                         }
 
-                        // 3-dot menu — always visible (unless back-arrow header is active)
-                        if !isBackLayoutVisible {
-                            Menu {
-                                Button(action: { showClearLogDialog = true }) {
-                                    Label("Clear Log", systemImage: "trash")
-                                }
-                                Button(action: { showBlockUserSheet = true }) {
-                                    Label("Block User", systemImage: "person.fill.xmark")
-                                }
-                            } label: {
-                                VStack(spacing: 3) {
-                                    Circle()
-                                        .fill(Color("menuPointColor"))
-                                        .frame(width: 4, height: 4)
-                                    Circle()
-                                        .fill(themeColor)
-                                        .frame(width: 4, height: 4)
-                                    Circle()
-                                        .fill(Color(red: 0x9E/255, green: 0xA6/255, blue: 0xB9/255))
-                                        .frame(width: 4, height: 4)
-                                }
-                                .frame(width: 36, height: 36)
-                                .background(.ultraThinMaterial, in: Circle())
+                        // 3-dot menu — always in this row (Android: menu next to Last / A-Z)
+                        Menu {
+                            Button(action: { showClearLogDialog = true }) {
+                                Label("Clear Log", systemImage: "trash")
                             }
-                            .frame(width: 40, height: 40)
-                            .padding(.trailing, 10)
+                            Button(action: { showBlockUserSheet = true }) {
+                                Label("Block User", systemImage: "person.fill.xmark")
+                            }
+                        } label: {
+                            VStack(spacing: 3) {
+                                Circle()
+                                    .fill(Color("menuPointColor"))
+                                    .frame(width: 4, height: 4)
+                                Circle()
+                                    .fill(themeColor)
+                                    .frame(width: 4, height: 4)
+                                Circle()
+                                    .fill(Color(red: 0x9E/255, green: 0xA6/255, blue: 0xB9/255))
+                                    .frame(width: 4, height: 4)
+                            }
+                            .frame(width: 36, height: 36)
+                            .background(.ultraThinMaterial, in: Circle())
                         }
+                        .frame(width: 40, height: 40)
+                        .padding(.trailing, 10)
                     }
                     .padding(.leading, 20)
                     .padding(.top, 15)
@@ -249,30 +209,34 @@ struct callView: View {
                     logEmptyStateView(text: "No detailed history yet")
                 } else {
                     ScrollView {
+                        VStack(spacing: 0) {
                         CallHistoryListView(
                             entries: selectedHistoryEntries,
                             logType: .voice,
                             themeHex: selectedHistoryContact?.themeColor ?? Constant.themeColor
                         )
                         .padding(.top, 4)
+                        }
+                        .fullScreenPullDownProbe()
                     }
                     .scrollDisabled(!isScrollEnabled)
+                    .fullScreenPullDown(enabled: isScrollEnabled) { handleSwipeDown() }
                     .simultaneousGesture(
                         DragGesture()
                             .onChanged { value in
-                                if !isScrollEnabled { dragOffset = value.translation }
+                                _ = value   // no per-frame state: it re-rendered the whole tab while dragging
                             }
                             .onEnded { value in
                                 if !isScrollEnabled {
                                     withAnimation(.easeInOut(duration: 0.30)) {
-                                        if value.translation.height < -50 {
+                                        if value.translation.height < -50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
                                             isStretchedUp = true
                                             isMainContentVisible = false
                                             isBackLayoutVisible = true
                                             isButtonVisible = true
                                             isScrollEnabled = true
                                             isTopHeaderVisible = true
-                                        } else if value.translation.height > 50 {
+                                        } else if value.translation.height > 50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
                                             handleSwipeDown()
                                         }
                                         dragOffset = .zero
@@ -303,6 +267,7 @@ struct callView: View {
                                 callHistoryEmptyStateView()
                             } else {
                                 ScrollView {
+                                    VStack(spacing: 0) {
                                     CallLogListView(
                                         sections: callLogViewModel.sections,
                                         logType: .voice,
@@ -316,24 +281,27 @@ struct callView: View {
                                             startVoiceCall(for: entry)
                                         }
                                     )
+                                    }
+                                    .fullScreenPullDownProbe()
                                 }
                                 .scrollDisabled(!isScrollEnabled)
+                                .fullScreenPullDown(enabled: isScrollEnabled) { handleSwipeDown() }
                                 .simultaneousGesture(
                                     DragGesture()
                                         .onChanged { value in
-                                            if !isScrollEnabled { dragOffset = value.translation }
+                                            _ = value   // no per-frame state: it re-rendered the whole tab while dragging
                                         }
                                         .onEnded { value in
                                             if !isScrollEnabled {
                                                 withAnimation(.easeInOut(duration: 0.30)) {
-                                                    if value.translation.height < -50 {
+                                                    if value.translation.height < -50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
                                                         isStretchedUp = true
                                                         isMainContentVisible = false
                                                         isBackLayoutVisible = true
                                                         isButtonVisible = true
                                                         isScrollEnabled = true
                                                         isTopHeaderVisible = true
-                                                    } else if value.translation.height > 50 {
+                                                    } else if value.translation.height > 50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
                                                         handleSwipeDown()
                                                     }
                                                     dragOffset = .zero
@@ -392,30 +360,34 @@ struct callView: View {
                                 // Contact list
                                 ScrollView {
                                     VStack(spacing: 0) {
+                                    VStack(spacing: 0) {
                                         ForEach(filteredContacts, id: \.uid) { contact in
                                             CallingContactRowView(contact: contact) { selectedContact in
                                                 startVoiceCall(for: selectedContact)
                                             }
                                         }
                                     }
+                                    }
+                                    .fullScreenPullDownProbe()
                                 }
                                 .scrollDisabled(!isScrollEnabled)
+                                .fullScreenPullDown(enabled: isScrollEnabled) { handleSwipeDown() }
                                 .simultaneousGesture(
                                     DragGesture()
                                         .onChanged { value in
-                                            if !isScrollEnabled { dragOffset = value.translation }
+                                            _ = value   // no per-frame state: it re-rendered the whole tab while dragging
                                         }
                                         .onEnded { value in
                                             if !isScrollEnabled {
                                                 withAnimation(.easeInOut(duration: 0.30)) {
-                                                    if value.translation.height < -50 {
+                                                    if value.translation.height < -50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
                                                         isStretchedUp = true
                                                         isMainContentVisible = false
                                                         isBackLayoutVisible = true
                                                         isButtonVisible = true
                                                         isScrollEnabled = true
                                                         isTopHeaderVisible = true
-                                                    } else if value.translation.height > 50 {
+                                                    } else if value.translation.height > 50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
                                                         handleSwipeDown()
                                                     }
                                                     dragOffset = .zero
@@ -454,18 +426,18 @@ struct callView: View {
         .gesture(
             DragGesture()
                 .onChanged { value in
-                    dragOffset = value.translation
+                    _ = value   // no per-frame state: it re-rendered the whole tab while dragging
                 }
                 .onEnded { value in
                     withAnimation(.easeInOut(duration: 0.30)) {
-                        if value.translation.height < -50 {
+                        if value.translation.height < -50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
                             isStretchedUp = true
                             isMainContentVisible = false
                             isBackLayoutVisible = true
                             isButtonVisible = true
                             isScrollEnabled = true
                             isTopHeaderVisible = true
-                        } else if value.translation.height > 50 {
+                        } else if value.translation.height > 50 && abs(value.translation.height) > 2 * abs(value.translation.width) {
                             handleSwipeDown()
                         }
                         dragOffset = .zero
@@ -741,20 +713,17 @@ extension callView {
             clearHistorySelection(animated: false)
         }
         
+        // One animation for the header, the "<" row and the list (Android: one animator). The
+        // row used to be removed 0.1s later outside any animation, so it was cut off mid-motion.
         withAnimation(.easeInOut(duration: 0.30)) {
-            isPressed = true
             isStretchedUp = false
             isMainContentVisible = true
             isTopHeaderVisible = false
+            isBackLayoutVisible = false
+            isButtonVisible = false
+            isScrollEnabled = false
         }
-        withAnimation(.easeInOut(duration: 0.30)) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                isBackLayoutVisible = false
-                isButtonVisible = false
-                isPressed = false
-                isScrollEnabled = false
-            }
-        }
+        isPressed = false
     }
 
     private func startVoiceCall(for contact: CallingContactModel) {
@@ -878,6 +847,43 @@ extension callView {
         CallRoomId.make()
     }
     
+    /// Search icon (A-Z): opens the search field in the Last / A-Z row.
+    private func searchIconButton() -> some View {
+        Button(action: {
+            if isSearchVisible {
+                // Close: field and keyboard away, filter cleared; the list stays full screen.
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isSearchVisible = false
+                    searchText = ""
+                }
+                hideKeyboard()
+                return
+            }
+            // Open: full screen (one 0.30s animation) with the field beside "<", keyboard up.
+            withAnimation(.easeInOut(duration: 0.30)) {
+                isSearchVisible = true
+                isStretchedUp = true
+                isMainContentVisible = false
+                isTopHeaderVisible = true
+                isBackLayoutVisible = true
+                isButtonVisible = true
+                isScrollEnabled = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                isSearchFieldFocused = true
+            }
+        }) {
+            Image("search")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 20, height: 20)
+                .frame(width: 40, height: 40)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 10)
+    }
+
     private func backArrowButton() -> some View {
         Button(action: handleBackArrowTap) {
             ZStack {
