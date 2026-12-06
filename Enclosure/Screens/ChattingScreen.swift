@@ -162,6 +162,7 @@ struct ChattingScreen: View {
     // Multi-contact preview dialog state
     @State private var showMultiContactPreview: Bool = false
     @State private var contactPreviewBatch: ContactPreviewBatch? = nil   // opens the contact preview with its contacts
+    @State private var atBottomWhenPanelOpened = false   // list was at the last message when the attach panel opened
     @State private var multiContactPreviewCaption: String = ""
     @State private var multiContactPreviewContacts: [ContactPickerInfo] = [] // Store selected contacts
     
@@ -485,7 +486,11 @@ struct ChattingScreen: View {
         .onChange(of: showGalleryPicker) { open in
             // The list grows back when the attach panel closes: stay on the last message instead of
             // leaving an empty gap under it.
-            guard !open, isLastItemVisible else { return }
+            // Remember it when the panel opens: a message sent from the panel lands under it, so the
+            // last row is hidden (isLastItemVisible false) by the time the panel closes.
+            if open { atBottomWhenPanelOpened = isLastItemVisible; return }
+            guard isLastItemVisible || atBottomWhenPanelOpened else { return }
+            atBottomWhenPanelOpened = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { scrollToBottom(animated: true) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .chatMessageAddedLocally)) { note in

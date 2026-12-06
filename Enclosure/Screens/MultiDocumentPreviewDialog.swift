@@ -619,10 +619,7 @@ struct DocumentPreviewItem: View {
     }
     
     private func formatFileSize(_ bytes: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useKB, .useBytes]
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: bytes)
+        docSizeText(bytes)   // "193 B", "10.74 KB": same as the chat bubble and Android
     }
     
     private func getFileIcon(for url: URL) -> String {
@@ -653,3 +650,13 @@ struct DocumentPreviewItem: View {
     }
 }
 
+
+/// A document's size as both apps show it: "193 B", "10.74 KB", "1.20 MB" (Android: Constant.formatDocSize).
+func docSizeText(_ bytes: Int64) -> String {
+    if bytes < 1024 { return "\(max(bytes, 0)) B" }
+    let units = ["KB", "MB", "GB"]
+    var value = Double(bytes) / 1024
+    var unit = 0
+    while value >= 1024 && unit < units.count - 1 { value /= 1024; unit += 1 }
+    return String(format: "%.2f %@", locale: Locale(identifier: "en_US_POSIX"), value, units[unit])
+}
