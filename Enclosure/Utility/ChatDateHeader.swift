@@ -106,10 +106,34 @@ final class StickyDateTracker: ObservableObject {
     @Published private(set) var offset: CGFloat = 0
     /// The day whose own pill is under the pinned one (hidden, so it never shows twice).
     @Published private(set) var pinnedDay: Date?
+    /// The pinned pill shows while the list moves and fades out once it rests (like Android).
+    @Published private(set) var visible = true
+
+    private var hideWork: DispatchWorkItem?
 
     func update(day: Date, label: String, minY: CGFloat) {
+        let moved = entries[day].map { abs($0.minY - minY) > 0.5 } ?? false
         entries[day] = Entry(label: label, minY: minY)
         recompute()
+        if moved { showForAWhile() }
+        else if hideWork == nil { scheduleHide() }
+    }
+
+    /// Show the pinned pill now and hide it 1.5 s after the list stops moving.
+    private func showForAWhile() {
+        if !visible { visible = true }
+        scheduleHide()
+    }
+
+    private func scheduleHide() {
+        hideWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.hideWork = nil
+            if self.visible { self.visible = false }
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
     /// Days of the message rows that are loaded now (keyed by message id). The earliest is the day
@@ -166,6 +190,12 @@ struct StickyDatePill: View {
         if let label = tracker.label {
             ChatDatePill(text: label)
                 .offset(y: tracker.offset)
+                // Pushed up by the next day's pill it slides out under the list's top edge,
+                // never over the chat header (name).
+                .frame(height: ChatDatePill.slotHeight, alignment: .top)
+                .clipped()
+                .opacity(tracker.visible ? 1 : 0)
+                .animation(.easeOut(duration: tracker.visible ? 0.12 : 0.25), value: tracker.visible)
                 .allowsHitTesting(false)
         }
     }
@@ -179,7 +209,8 @@ private struct InlineDatePill: View {
 
     var body: some View {
         ChatDatePill(text: text)
-            .opacity(tracker.pinnedDay == day ? 0 : 1)
+            // Hidden only while the pinned copy shows over it (it fades out when the list rests).
+            .opacity(tracker.pinnedDay == day && tracker.visible ? 0 : 1)
             .background(
                 GeometryReader { g in
                     let y = g.frame(in: .named(StickyDateTracker.space)).minY
