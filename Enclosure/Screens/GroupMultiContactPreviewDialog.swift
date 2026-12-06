@@ -57,6 +57,8 @@ struct GroupMultiContactPreviewDialog: View {
                     Text("No contacts selected")
                         .foregroundColor(.white)
                 }
+                // Nothing to send and no back button here: close instead of leaving a black screen.
+                .onAppear { onDismiss() }
             } else {
                 VStack(spacing: 0) {
                     // Top bar with back button and contact count (matching Android header)

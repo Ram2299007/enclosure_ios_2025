@@ -9,6 +9,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 import QuickLook
 
+/// The documents a preview opens with. The previews used to open with isPresented and read the
+/// picked files from the screen's state, which SwiftUI could hand over still empty ("No documents
+/// selected" after picking a file). Opening with the batch itself always carries the files.
+struct DocumentPreviewBatch: Identifiable {
+    let id = UUID()
+    let urls: [URL]
+}
+
 struct MultiDocumentPreviewDialog: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) var colorScheme

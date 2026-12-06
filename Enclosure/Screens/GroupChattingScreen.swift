@@ -90,11 +90,13 @@ struct GroupChattingScreen: View {
     
     // Multi-contact preview dialog state
     @State private var showMultiContactPreview: Bool = false
+    @State private var contactPreviewBatch: ContactPreviewBatch? = nil   // opens the contact preview with its contacts
     @State private var multiContactPreviewCaption: String = ""
     @State private var multiContactPreviewContacts: [ContactPickerInfo] = [] // Store selected contacts from WhatsAppLikeContactPicker
     
     // Multi-document preview dialog state
     @State private var showMultiDocumentPreview: Bool = false
+    @State private var documentPreviewBatch: DocumentPreviewBatch? = nil   // opens the document preview with its files
     @State private var multiDocumentPreviewCaption: String = ""
     @State private var multiDocumentPreviewURLs: [URL] = [] // Store selected document URLs
     
@@ -104,6 +106,8 @@ struct GroupChattingScreen: View {
     
     // Date card state
     @State private var showDateCard: Bool = false
+    /// Pinned date at the top of the list (ChatDateHeader.swift); only the pills observe it.
+    @State private var dateTracker = StickyDateTracker()
     @State private var dateText: String = "Today"
     
     // Valuable card state
@@ -176,6 +180,7 @@ struct GroupChattingScreen: View {
                 
                 // Message list (positioned above message input container, matching ChattingScreen)
                 messageListView
+                    .coordinateSpace(name: StickyDateTracker.space)   // date pills measure from the list's top
                 
                 // Bottom input area (matching ChattingScreen layout)
                 messageInputContainer
@@ -243,6 +248,12 @@ struct GroupChattingScreen: View {
                 }
             }
         )
+        .onChange(of: showGalleryPicker) { open in
+            // The list grows back when the attach panel closes: stay on the last message instead of
+            // leaving an empty gap under it.
+            guard !open, isLastItemVisible else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { scrollToBottom(animated: true) }
+        }
         .fullScreenCover(isPresented: $showCameraView) {
             GroupCameraGalleryView(group: group)
         }
@@ -320,12 +331,13 @@ struct GroupChattingScreen: View {
                 }
             )
         }
-        .fullScreenCover(isPresented: $showMultiContactPreview, onDismiss: {
+        .fullScreenCover(item: $contactPreviewBatch, onDismiss: {
+            showMultiContactPreview = false
             // Reset caption when dialog is dismissed
             multiContactPreviewCaption = ""
-        }) {
+        }) { batch in
             GroupMultiContactPreviewDialog(
-                selectedContacts: multiContactPreviewContacts,
+                selectedContacts: batch.contacts,
                 caption: $multiContactPreviewCaption,
                 group: group,
                 onSend: { caption in
@@ -333,6 +345,7 @@ struct GroupChattingScreen: View {
                 },
                 onDismiss: {
                     showMultiContactPreview = false
+                    contactPreviewBatch = nil
                 }
             )
         }
@@ -384,12 +397,13 @@ struct GroupChattingScreen: View {
                 }
             )
         }
-        .fullScreenCover(isPresented: $showMultiDocumentPreview, onDismiss: {
+        .fullScreenCover(item: $documentPreviewBatch, onDismiss: {
+            showMultiDocumentPreview = false
             // Reset caption when dialog is dismissed
             multiDocumentPreviewCaption = ""
-        }) {
+        }) { batch in
             GroupMultiDocumentPreviewDialog(
-                selectedDocuments: multiDocumentPreviewURLs,
+                selectedDocuments: batch.urls,
                 caption: $multiDocumentPreviewCaption,
                 group: group,
                 onSend: { caption in
@@ -397,6 +411,7 @@ struct GroupChattingScreen: View {
                 },
                 onDismiss: {
                     showMultiDocumentPreview = false
+                    documentPreviewBatch = nil
                 }
             )
         }
@@ -1513,6 +1528,8 @@ struct GroupChattingScreen: View {
                                 },
                                 isLastMessage: index == (isSearching ? filteredMessages.count : messages.count) - 1
                             )
+                            .chatDateHeader(chatDateLabel(at: index, in: isSearching ? filteredMessages : messages), tracker: dateTracker)
+                                    .chatDayRow(id: chatMessage.id, day: ChatDateHeader.day(timestamp: 0, currentDate: groupMessage.currentDate), tracker: dateTracker)
                             .id(chatMessage.id)
                             .onAppear {
                                 // Track last item visibility (matching ChattingScreen)
@@ -1543,6 +1560,11 @@ struct GroupChattingScreen: View {
                     guard done, !hasPerformedInitialScroll, !messages.isEmpty else { return }
                     hasPerformedInitialScroll = true
                     scrollToBottom(animated: false)
+                    // Photos/videos above get their real height only after the first scroll, so
+                    // the list stopped short of the end: settle on the last message again.
+                    if let lastId = messages.last?.id {
+                        settleAtBottom(proxy, id: lastId, delays: [0.1, 0.35])
+                    }
                     self.showScrollDownButton = false
                     self.isLastItemVisible = true
                     self.downArrowCount = 0
@@ -1559,6 +1581,9 @@ struct GroupChattingScreen: View {
                             withAnimation {
                                 proxy.scrollTo(lastMessageId, anchor: .bottom)
                             }
+                            // A message sent from a full screen preview is added while that screen
+                            // still covers the chat, where the scroll above does nothing.
+                            self.settleAtBottom(proxy, id: lastMessageId, delays: [0.4, 0.9])
                             // Hide scroll down button when scrolling to bottom
                             self.showScrollDownButton = false
                             self.isLastItemVisible = true
@@ -1603,8 +1628,11 @@ struct GroupChattingScreen: View {
                 .allowsHitTesting(true) // Allow counter to receive touches
             }
             
-            // Date card overlay
-            if showDateCard {
+            // Date pinned at the top of the list: the same pill as between messages.
+            StickyDatePill(tracker: dateTracker)
+
+            // Old date card: replaced by StickyDatePill above (never shown now).
+            if showDateCard && false {
                 dateCardView
                     .zIndex(1000) // Ensure it's on top
                     .padding(.top, 8)
@@ -2642,6 +2670,7 @@ struct GroupChattingScreen: View {
             
             // Show full-screen dialog for multi-document preview (matching Android)
             // At this point, multiDocumentPreviewURLs should be set and SwiftUI should have processed it
+            self.documentPreviewBatch = DocumentPreviewBatch(urls: self.multiDocumentPreviewURLs)
             self.showMultiDocumentPreview = true
             print("DocumentUpload: showMultiDocumentPreview set to: \(self.showMultiDocumentPreview)")
         }
@@ -2739,6 +2768,7 @@ struct GroupChattingScreen: View {
                 }
                 
                 print("ContactUpload: Showing preview dialog with \(self.multiContactPreviewContacts.count) contacts")
+                self.contactPreviewBatch = ContactPreviewBatch(contacts: self.multiContactPreviewContacts)
                 self.showMultiContactPreview = true
             }
         }
@@ -3053,6 +3083,14 @@ struct GroupChattingScreen: View {
     }
     
     // MARK: - Convert GroupChatMessage to ChatMessage (for MessageBubbleView)
+    /// Date pill above the first message of each day (ChatDateHeader; Android ChatDateHeaders).
+    private func chatDateLabel(at index: Int, in list: [GroupChatMessage]) -> (label: String, day: Date)? {
+        guard index >= 0, index < list.count else { return nil }
+        let day = ChatDateHeader.day(timestamp: 0, currentDate: list[index].currentDate)
+        let prev = index > 0 ? ChatDateHeader.day(timestamp: 0, currentDate: list[index - 1].currentDate) : nil
+        return ChatDateHeader.pill(day: day, previousDay: prev, isFirst: index == 0)
+    }
+
     private func convertGroupMessageToChatMessage(_ groupMessage: GroupChatMessage) -> ChatMessage {
         return ChatMessage(
             id: groupMessage.id,
@@ -4045,6 +4083,16 @@ struct GroupChattingScreen: View {
         }
     }
     
+    /// Scroll to `id` again after each delay, while it is still the last message.
+    private func settleAtBottom(_ proxy: ScrollViewProxy, id: String, delays: [Double]) {
+        for delay in delays {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard self.messages.last?.id == id else { return }
+                proxy.scrollTo(id, anchor: .bottom)
+            }
+        }
+    }
+
     // MARK: - Scroll To Bottom (matching ChattingScreen)
     private func scrollToBottom(animated: Bool) {
         let currentMessages = isSearching ? filteredMessages : messages
