@@ -1427,7 +1427,9 @@ struct ChattingScreen: View {
                         // A message sent from a full screen preview (photo, video, document) is added
                         // while that screen still covers the chat, where the scroll above does nothing.
                         if lastMessage.uid == myUid || self.isLastItemVisible {
-                            self.settleAtBottom(proxy, id: lastMessage.id, delays: [0.4, 0.9])
+                            self.settleAtBottom(proxy, id: lastMessage.id, delays: [0.4, 0.9, 1.6]   /* 1.6: a photo bunch grows once its images load */)
+                            // Sent with the attach panel open: go to it once the panel closes too.
+                            if lastMessage.uid == myUid && self.showGalleryPicker { self.atBottomWhenPanelOpened = true }
                         }
                     }
                 }

@@ -1588,7 +1588,9 @@ struct GroupChattingScreen: View {
                             }
                             // A message sent from a full screen preview is added while that screen
                             // still covers the chat, where the scroll above does nothing.
-                            self.settleAtBottom(proxy, id: lastMessageId, delays: [0.4, 0.9])
+                            self.settleAtBottom(proxy, id: lastMessageId, delays: [0.4, 0.9, 1.6]   /* 1.6: a photo bunch grows once its images load */)
+                            // Sent with the attach panel open: go to it once the panel closes too.
+                            if self.showGalleryPicker { self.atBottomWhenPanelOpened = true }
                             // Hide scroll down button when scrolling to bottom
                             self.showScrollDownButton = false
                             self.isLastItemVisible = true

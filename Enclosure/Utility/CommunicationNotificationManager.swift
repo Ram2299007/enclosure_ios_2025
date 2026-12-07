@@ -442,6 +442,7 @@ final class CommunicationNotificationManager {
     
     /// Map message to display string (matching Android buildChatNotification displayMessage switch)
     private static func displayMessageForNotification(message: String, selectionCount: String) -> String {
+        let (message, selectionCount) = splitNotificationCount(message, selectionCount)
         let truncatedMessage = message.count > 500 ? String(message.prefix(500)) + "..." : message
         let isMultiple = selectionCount != "1"
         
@@ -454,4 +455,13 @@ final class CommunicationNotificationManager {
         default: return truncatedMessage
         }
     }
+}
+
+/// "You have a new Image&2" -> ("You have a new Image", "2"): a bunch's count can come after "&".
+func splitNotificationCount(_ message: String, _ selectionCount: String) -> (String, String) {
+    guard let amp = message.lastIndex(of: "&") else { return (message, selectionCount) }
+    let tail = message[message.index(after: amp)...]
+    guard !tail.isEmpty, tail.allSatisfy(\.isNumber) else { return (message, selectionCount) }
+    let count = (selectionCount.isEmpty || selectionCount == "1") ? String(tail) : selectionCount
+    return (String(message[..<amp]), count)
 }
