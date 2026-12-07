@@ -1200,7 +1200,7 @@ class MessageUploadService {
             "currentDate": model.currentDate ?? "", "emojiCount": "", "emojiModel": [["name": "", "emoji": ""]],
             "imageWidth": model.imageWidth ?? "", "imageHeight": model.imageHeight ?? "",
             "aspectRatio": model.aspectRatio ?? "", "selectionCount": model.selectionCount ?? "1",
-            "receiverLoader": 0, "timestamp": Int64(Date().timeIntervalSince1970 * 1000)
+            "receiverLoader": 0, "timestamp": min(ChatSync.pushKeyTime(model.id) ?? Int64(Date().timeIntervalSince1970 * 1000), Int64(Date().timeIntervalSince1970 * 1000))   // written time: a message sent again keeps its place
         ]
         if let bunch = model.selectionBunch, !bunch.isEmpty {
             base["selectionBunch"] = bunch.map { ["imgUrl": $0.imgUrl, "fileName": $0.fileName] }
