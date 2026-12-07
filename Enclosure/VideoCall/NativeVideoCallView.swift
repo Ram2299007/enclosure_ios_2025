@@ -170,6 +170,16 @@ struct NativeVideoCallView: View {
     }
 
     private var callerNameOverlay: some View {
+        // Dark fade behind the name and timer: white text was unreadable on bright video (Android same).
+        ZStack(alignment: .top) {
+            LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 260)
+                .ignoresSafeArea(edges: .top)
+            callerNameText
+        }
+    }
+
+    private var callerNameText: some View {
         VStack {
             Spacer().frame(height: 120)
             Text(session.callerName)
