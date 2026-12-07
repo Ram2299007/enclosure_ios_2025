@@ -753,6 +753,7 @@ extension FirebaseManager {
     
     /// Map message to display string (matching Android buildChatNotification displayMessage switch)
     private static func displayMessageForNotification(message: String, selectionCount: String) -> String {
+        let (message, selectionCount) = splitNotificationCount(message, selectionCount)
         let isMultiple = selectionCount != "1"
         switch message {
         case "You have a new Image": return "📷 " + (isMultiple ? "\(selectionCount) Photos" : "Photo")

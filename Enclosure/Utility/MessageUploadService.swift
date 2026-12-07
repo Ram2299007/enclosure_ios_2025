@@ -410,8 +410,11 @@ class MessageUploadService {
         // #16g-3: the group history lives on the phone (no Firebase copy any more);
         // members get the message through the inbox (sendGroupToMembersThroughInbox).
         _ = chatKey
+        // Kept at the time it was written (ids made on the phone carry it), so a message sent
+        // again later stays under its own date (Android same).
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
         ChatSync.groupMessageSaved(groupId: model.receiverUid, modelId: model.id, body: messageMap,
-                                   ts: Int64(Date().timeIntervalSince1970 * 1000))
+                                   ts: min(ChatSync.pushKeyTime(model.id) ?? now, now))
         completion(true)
     }
     
@@ -1197,7 +1200,7 @@ class MessageUploadService {
             "currentDate": model.currentDate ?? "", "emojiCount": "", "emojiModel": [["name": "", "emoji": ""]],
             "imageWidth": model.imageWidth ?? "", "imageHeight": model.imageHeight ?? "",
             "aspectRatio": model.aspectRatio ?? "", "selectionCount": model.selectionCount ?? "1",
-            "receiverLoader": 0, "timestamp": Int64(Date().timeIntervalSince1970 * 1000)
+            "receiverLoader": 0, "timestamp": min(ChatSync.pushKeyTime(model.id) ?? Int64(Date().timeIntervalSince1970 * 1000), Int64(Date().timeIntervalSince1970 * 1000))   // written time: a message sent again keeps its place
         ]
         if let bunch = model.selectionBunch, !bunch.isEmpty {
             base["selectionBunch"] = bunch.map { ["imgUrl": $0.imgUrl, "fileName": $0.fileName] }

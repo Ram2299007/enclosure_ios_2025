@@ -2037,10 +2037,7 @@ struct ShareDocumentPreviewDialog: View {
     }
     
     private func formatFileSize(_ bytes: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useKB, .useBytes]
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: bytes)
+        docSizeText(bytes)   // "193 B", "10.74 KB": same as the chat bubble and Android
     }
     
     private func getFileIcon(for url: URL) -> String {

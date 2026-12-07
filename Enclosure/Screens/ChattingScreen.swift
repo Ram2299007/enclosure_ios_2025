@@ -146,6 +146,7 @@ struct ChattingScreen: View {
     
     // Multi-document preview dialog state
     @State private var showMultiDocumentPreview: Bool = false
+    @State private var documentPreviewBatch: DocumentPreviewBatch? = nil   // opens the document preview with its files
     @State private var multiDocumentPreviewCaption: String = ""
     @State private var multiDocumentPreviewURLs: [URL] = [] // Store selected document URLs
     
@@ -160,6 +161,8 @@ struct ChattingScreen: View {
     
     // Multi-contact preview dialog state
     @State private var showMultiContactPreview: Bool = false
+    @State private var contactPreviewBatch: ContactPreviewBatch? = nil   // opens the contact preview with its contacts
+    @State private var atBottomWhenPanelOpened = false   // list was at the last message when the attach panel opened
     @State private var multiContactPreviewCaption: String = ""
     @State private var multiContactPreviewContacts: [ContactPickerInfo] = [] // Store selected contacts
     
@@ -211,6 +214,9 @@ struct ChattingScreen: View {
     
     // Date display state (matching Android datelyt)
     @State private var showDateView: Bool = false
+    /// Pinned date at the top of the list (ChatDateHeader.swift). A class kept in @State: only the
+    /// pills observe it, so scrolling does not redraw this screen.
+    @State private var dateTracker = StickyDateTracker()
     @State private var dateText: String = ""
     @State private var firstVisibleMessageIndex: Int = 0
     @State private var hideDateWorkItem: DispatchWorkItem? = nil
@@ -282,8 +288,12 @@ struct ChattingScreen: View {
                 // Message list
                 ZStack(alignment: .top) {
                     messageListView
+                        .coordinateSpace(name: StickyDateTracker.space)   // date pills measure from the list's top
                         .contentShape(Rectangle()) // Ensure entire area is tappable
                         .allowsHitTesting(true) // Ensure ScrollView can receive touches
+
+                    // Date pinned at the top of the list: the same pill as between messages.
+                    StickyDatePill(tracker: dateTracker)
 
                     if keyChanged {
                         Button {
@@ -319,8 +329,8 @@ struct ChattingScreen: View {
                     }
                     
                     
-                    // Date view overlay (matching Android datelyt)
-                    if showDateView {
+                    // Old auto-hiding date card: replaced by StickyDatePill above (never shown now).
+                    if showDateView && false {
                         dateView
                             .zIndex(1000) // Ensure it's on top
                             .padding(.top, 8) // Add some top padding
@@ -473,6 +483,25 @@ struct ChattingScreen: View {
                 }
             }
         )
+        .onChange(of: showGalleryPicker) { open in
+            // The list grows back when the attach panel closes: stay on the last message instead of
+            // leaving an empty gap under it.
+            // Remember it when the panel opens: a message sent from the panel lands under it, so the
+            // last row is hidden (isLastItemVisible false) by the time the panel closes.
+            if open { atBottomWhenPanelOpened = isLastItemVisible; return }
+            guard isLastItemVisible || atBottomWhenPanelOpened else { return }
+            atBottomWhenPanelOpened = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { scrollToBottom(animated: true) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .chatMessageAddedLocally)) { note in
+            // A video sent from the picker: show it now with its progress bar, like a photo.
+            guard let message = note.object as? ChatMessage,
+                  message.receiverId == contact.uid,
+                  !messages.contains(where: { $0.id == message.id }) else { return }
+            messages.append(message)
+            isLastItemVisible = true
+            showScrollDownButton = false
+        }
         .fullScreenCover(isPresented: $showCameraView) {
             CameraGalleryView(contact: contact)
         }
@@ -609,6 +638,7 @@ struct ChattingScreen: View {
                         }
                         
                         print("ContactUpload: Showing preview dialog with \(self.multiContactPreviewContacts.count) contacts")
+                        self.contactPreviewBatch = ContactPreviewBatch(contacts: self.multiContactPreviewContacts)
                         self.showMultiContactPreview = true
                     }
                 }
@@ -632,14 +662,13 @@ struct ChattingScreen: View {
                 }
             )
         }
-        .fullScreenCover(isPresented: $showMultiDocumentPreview, onDismiss: {
+        .fullScreenCover(item: $documentPreviewBatch, onDismiss: {
+            showMultiDocumentPreview = false
             // Reset caption and URLs when dialog is dismissed
             multiDocumentPreviewCaption = ""
             multiDocumentPreviewURLs = []
-        }) {
-            // IMPORTANT: Create a local copy to ensure we capture the current value
-            // SwiftUI evaluates this closure when showMultiDocumentPreview becomes true
-            let documentsToShow = multiDocumentPreviewURLs
+        }) { batch in
+            let documentsToShow = batch.urls
             MultiDocumentPreviewDialog(
                 selectedDocuments: documentsToShow,
                 caption: $multiDocumentPreviewCaption,
@@ -649,6 +678,7 @@ struct ChattingScreen: View {
                 },
                 onDismiss: {
                     showMultiDocumentPreview = false
+                    documentPreviewBatch = nil
                 },
                 onMessageAdded: { message in
                     // Add message to list immediately with progress bar (matching Android messageList.add)
@@ -707,14 +737,14 @@ struct ChattingScreen: View {
             }
             .hidden()
         )
-        .fullScreenCover(isPresented: $showMultiContactPreview, onDismiss: {
+        .fullScreenCover(item: $contactPreviewBatch, onDismiss: {
+            showMultiContactPreview = false
             // Reset caption and contacts when dialog is dismissed
             multiContactPreviewCaption = ""
             multiContactPreviewContacts = []
-        }) {
-            // IMPORTANT: Use current state value - SwiftUI will evaluate this when showMultiContactPreview becomes true
+        }) { batch in
             MultiContactPreviewDialog(
-                selectedContacts: multiContactPreviewContacts,
+                selectedContacts: batch.contacts,
                 caption: $multiContactPreviewCaption,
                 contact: contact,
                 onSend: { caption in
@@ -722,6 +752,7 @@ struct ChattingScreen: View {
                 },
                 onDismiss: {
                     showMultiContactPreview = false
+                    contactPreviewBatch = nil
                 },
                 onMessageAdded: { message in
                     // Add message to list immediately with progress bar (matching Android messageList.add)
@@ -1256,6 +1287,8 @@ struct ChattingScreen: View {
                                                 .padding(.top, 4)
                                         }
                                     }
+                                    .chatDateHeader(chatDateLabel(at: index, in: isSearching ? filteredMessages : messages), tracker: dateTracker)
+                                    .chatDayRow(id: message.id, day: ChatDateHeader.day(timestamp: message.timestamp, currentDate: message.currentDate), tracker: dateTracker)
                                     .id(message.id)
                                     .onAppear {
                                         // Optimize: Only handle visibility for last item to reduce overhead
@@ -1328,6 +1361,11 @@ struct ChattingScreen: View {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { proxy.scrollTo(firstUnread, anchor: .top) }
                     } else {
                         scrollToBottom(animated: false)
+                        // Photos/videos above get their real height only after the first scroll, so
+                        // the list stopped short of the end: settle on the last message again.
+                        if let lastId = messages.last?.id {
+                            settleAtBottom(proxy, id: lastId, delays: [0.1, 0.35])
+                        }
                     }
                     isInitialScrollInProgress = false
                     initialScrollCompletedTime = Date()
@@ -1385,6 +1423,13 @@ struct ChattingScreen: View {
                             CATransaction.setAnimationDuration(0)
                             proxy.scrollTo(lastMessage.id, anchor: .bottom)
                             CATransaction.commit()
+                        }
+                        // A message sent from a full screen preview (photo, video, document) is added
+                        // while that screen still covers the chat, where the scroll above does nothing.
+                        if lastMessage.uid == myUid || self.isLastItemVisible {
+                            self.settleAtBottom(proxy, id: lastMessage.id, delays: [0.4, 0.9, 1.6]   /* 1.6: a photo bunch grows once its images load */)
+                            // Sent with the attach panel open: go to it once the panel closes too.
+                            if lastMessage.uid == myUid && self.showGalleryPicker { self.atBottomWhenPanelOpened = true }
                         }
                     }
                 }
@@ -2856,7 +2901,7 @@ struct ChattingScreen: View {
                   let chatMessage = Self.parseMessageFromDict(row, messageId: id) else { continue }
             foundMessages.append(chatMessage)
         }
-        filteredMessages = foundMessages.sorted { $0.timestamp > $1.timestamp }
+        filteredMessages = foundMessages.sorted { $0.sortTime > $1.sortTime }
         print("🔍 [SEARCH] Found \(filteredMessages.count) messages matching '\(query)'")
     }
     
@@ -3190,7 +3235,7 @@ struct ChattingScreen: View {
             updatedMessageList.append(updatedModel)
             
             // Sort messages by timestamp (matching Android Collections.sort)
-            updatedMessageList.sort { $0.timestamp < $1.timestamp }
+            updatedMessageList.sort { $0.sortTime < $1.sortTime }
             
             print("📱 [handleChildAdded] Updated messageList size: \(updatedMessageList.count)")
             print("🔵 [SCROLL_DEBUG] handleChildAdded - messages updated, new count: \(updatedMessageList.count), hasScrolledToBottom: \(self.hasScrolledToBottom), hasPerformedInitialScroll: \(self.hasPerformedInitialScroll)")
@@ -3272,7 +3317,7 @@ struct ChattingScreen: View {
             return Self.parseMessageFromDict(d, messageId: id)
         }
         .filter { Self.shownDataTypes.contains($0.dataType) }
-        .sorted { $0.timestamp < $1.timestamp }
+        .sorted { $0.sortTime < $1.sortTime }
     }
 
 
@@ -3317,7 +3362,7 @@ struct ChattingScreen: View {
         }
         for m in older { if let d = m.currentDate { uniqueDates.insert(d) } }
         lastTimestamp = older.map { $0.timestamp }.min()
-        messages = (older + messages).sorted { $0.timestamp < $1.timestamp }
+        messages = (older + messages).sorted { $0.sortTime < $1.sortTime }
         hasMoreMessages = true
         isLoadingMore = false
     }
@@ -3517,6 +3562,16 @@ struct ChattingScreen: View {
         unreadFirstId = id
         unreadBandCount = seen
         return id
+    }
+
+    /// Scroll to `id` again after each delay, while it is still the last message.
+    private func settleAtBottom(_ proxy: ScrollViewProxy, id: String, delays: [Double]) {
+        for delay in delays {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard self.messages.last?.id == id else { return }
+                proxy.scrollTo(id, anchor: .bottom)
+            }
+        }
     }
 
     /// Scroll to the bottom message, optionally animated (mirrors Android smooth scroll)
@@ -3951,7 +4006,7 @@ struct ChattingScreen: View {
                 
                 if addedCount > 0 {
                     // Sort messages by timestamp to maintain order
-                    self.messages.sort { $0.timestamp < $1.timestamp }
+                    self.messages.sort { $0.sortTime < $1.sortTime }
                     
                     // Set last item visible to show progress bar
                     self.isLastItemVisible = true
@@ -4870,6 +4925,7 @@ struct ChattingScreen: View {
             
             // Show full-screen dialog for multi-document preview (matching Android)
             // At this point, multiDocumentPreviewURLs should be set and SwiftUI should have processed it
+            self.documentPreviewBatch = DocumentPreviewBatch(urls: self.multiDocumentPreviewURLs)
             self.showMultiDocumentPreview = true
             print("DocumentUpload: showMultiDocumentPreview set to: \(self.showMultiDocumentPreview)")
         }
@@ -5046,6 +5102,14 @@ struct ChattingScreen: View {
     }
     
     // MARK: - Date Display Functions (matching Android date functionality)
+
+    /// Date pill above the first message of each day (ChatDateHeader; Android ChatDateHeaders).
+    private func chatDateLabel(at index: Int, in list: [ChatMessage]) -> (label: String, day: Date)? {
+        guard index >= 0, index < list.count else { return nil }
+        let day = ChatDateHeader.day(timestamp: list[index].timestamp, currentDate: list[index].currentDate)
+        let prev = index > 0 ? ChatDateHeader.day(timestamp: list[index - 1].timestamp, currentDate: list[index - 1].currentDate) : nil
+        return ChatDateHeader.pill(day: day, previousDay: prev, isFirst: index == 0)
+    }
     
     /// Format date text (matching Android date formatting logic)
     private func formatDateText(_ date: String) -> String {
@@ -6101,6 +6165,9 @@ struct ChatMessage: Identifiable, Codable {
     
     // Timestamp
     var timestamp: TimeInterval // long timestamp
+    /// The timestamp in milliseconds: messages made on iOS store seconds, Android and the phone's
+    /// history store milliseconds, and sorting a mix of the two put new messages in the wrong place.
+    var sortTime: TimeInterval { timestamp < 100_000_000_000 ? timestamp * 1000 : timestamp }
     
     // Image dimensions
     var imageWidth: String?
@@ -8372,29 +8439,20 @@ struct SenderDocumentView: View {
         return "DOC"
     }
     
-    // Format file size to match Android format (e.g., "12.4 kb")
+    // Format file size to match Android format (e.g., "10.74 KB")
     private var formattedDocSize: String? {
-        guard let size = docSize, !size.isEmpty else { return nil }
-        
-        // If already formatted (contains "kb" or "mb"), return as is
-        if size.lowercased().contains("kb") || size.lowercased().contains("mb") {
-            return size
-        }
-        
-        // Parse as bytes and format
+        guard let size = docSize?.trimmingCharacters(in: .whitespaces), !size.isEmpty else { return nil }
+        // Same as Android's Constant.formatDocSize: bytes -> "10.74 KB", "12.4 kb" -> "12.4 KB".
         if let bytes = Int64(size) {
-            if bytes < 1024 {
-                return "\(bytes) b"
-            } else if bytes < 1024 * 1024 {
-                let kb = Double(bytes) / 1024.0
-                return String(format: "%.1f kb", kb)
-            } else {
-                let mb = Double(bytes) / (1024.0 * 1024.0)
-                return String(format: "%.1f mb", mb)
-            }
+            if bytes < 1024 { return "\(bytes) B" }
+            let units = ["KB", "MB", "GB"]
+            var value = Double(bytes) / 1024
+            var unit = 0
+            while value >= 1024 && unit < units.count - 1 { value /= 1024; unit += 1 }
+            return String(format: "%.2f %@", locale: Locale(identifier: "en_US_POSIX"), value, units[unit])
         }
-        
-        return size
+        // "193.00 B" (bytes never have a fraction) -> "193 B"
+        return size.uppercased().replacingOccurrences(of: #"^(\d+)\.0+ B$"#, with: "$1 B", options: .regularExpression)
     }
     
     // Check if file is PDF
@@ -9315,29 +9373,20 @@ struct ReceiverDocumentView: View {
         return "DOC"
     }
     
-    // Format file size to match Android format (e.g., "12.4 kb")
+    // Format file size to match Android format (e.g., "10.74 KB")
     private var formattedDocSize: String? {
-        guard let size = docSize, !size.isEmpty else { return nil }
-        
-        // If already formatted (contains "kb" or "mb"), return as is
-        if size.lowercased().contains("kb") || size.lowercased().contains("mb") {
-            return size
-        }
-        
-        // Parse as bytes and format
+        guard let size = docSize?.trimmingCharacters(in: .whitespaces), !size.isEmpty else { return nil }
+        // Same as Android's Constant.formatDocSize: bytes -> "10.74 KB", "12.4 kb" -> "12.4 KB".
         if let bytes = Int64(size) {
-            if bytes < 1024 {
-                return "\(bytes) b"
-            } else if bytes < 1024 * 1024 {
-                let kb = Double(bytes) / 1024.0
-                return String(format: "%.1f kb", kb)
-            } else {
-                let mb = Double(bytes) / (1024.0 * 1024.0)
-                return String(format: "%.1f mb", mb)
-            }
+            if bytes < 1024 { return "\(bytes) B" }
+            let units = ["KB", "MB", "GB"]
+            var value = Double(bytes) / 1024
+            var unit = 0
+            while value >= 1024 && unit < units.count - 1 { value /= 1024; unit += 1 }
+            return String(format: "%.2f %@", locale: Locale(identifier: "en_US_POSIX"), value, units[unit])
         }
-        
-        return size
+        // "193.00 B" (bytes never have a fraction) -> "193 B"
+        return size.uppercased().replacingOccurrences(of: #"^(\d+)\.0+ B$"#, with: "$1 B", options: .regularExpression)
     }
     
     // Check if file is PDF
@@ -13304,21 +13353,6 @@ struct MessageBubbleView: View {
         // Show pending progress for sender, and for receiver only on last message
         let isPendingMessage = message.receiverLoader == 0 && (isSentByMe || (!isSentByMe && isLastMessage))
         let isReceiverPending = !isSentByMe && isLastMessage && message.receiverLoader == 0
-        
-        // 🔍 PROGRESS BAR LOG: Log why progress bar is shown/hidden
-        if isSentByMe || isLastMessage {
-            print("🔍 [ProgressBar] Message ID: \(message.id.prefix(8))...")
-            print("🔍 [ProgressBar]   - isSentByMe: \(isSentByMe)")
-            print("🔍 [ProgressBar]   - isLastMessage: \(isLastMessage)")
-            print("🔍 [ProgressBar]   - receiverLoader: \(message.receiverLoader)")
-            print("🔍 [ProgressBar]   - isPendingMessage: \(isPendingMessage)")
-            print("🔍 [ProgressBar]   - dataType: \(message.dataType)")
-            if isPendingMessage {
-                print("🔍 [ProgressBar] ✅ SHOWING PROGRESS BAR (receiverLoader == 0, message is pending)")
-            } else {
-                print("🔍 [ProgressBar] 🚫 HIDING PROGRESS BAR (receiverLoader == \(message.receiverLoader), message is sent)")
-            }
-        }
         
         if isPendingMessage {
             if isReceiverPending && receiverProgressCompleted {

@@ -90,11 +90,14 @@ struct GroupChattingScreen: View {
     
     // Multi-contact preview dialog state
     @State private var showMultiContactPreview: Bool = false
+    @State private var contactPreviewBatch: ContactPreviewBatch? = nil   // opens the contact preview with its contacts
+    @State private var atBottomWhenPanelOpened = false   // list was at the last message when the attach panel opened
     @State private var multiContactPreviewCaption: String = ""
     @State private var multiContactPreviewContacts: [ContactPickerInfo] = [] // Store selected contacts from WhatsAppLikeContactPicker
     
     // Multi-document preview dialog state
     @State private var showMultiDocumentPreview: Bool = false
+    @State private var documentPreviewBatch: DocumentPreviewBatch? = nil   // opens the document preview with its files
     @State private var multiDocumentPreviewCaption: String = ""
     @State private var multiDocumentPreviewURLs: [URL] = [] // Store selected document URLs
     
@@ -104,6 +107,8 @@ struct GroupChattingScreen: View {
     
     // Date card state
     @State private var showDateCard: Bool = false
+    /// Pinned date at the top of the list (ChatDateHeader.swift); only the pills observe it.
+    @State private var dateTracker = StickyDateTracker()
     @State private var dateText: String = "Today"
     
     // Valuable card state
@@ -121,6 +126,7 @@ struct GroupChattingScreen: View {
     @State private var initiallyLoadedMessageIds: Set<String> = [] // Prevent duplicates from listener
     @State private var liveWindowStartKey: String? = nil // oldest key of the first page
     @State private var hasMoreMessages: Bool = true // Track if there are more messages to load
+    @State private var groupTsById: [String: Int64] = [:] // stored time of history messages shown
     @State private var groupOldestTs: Int64? = nil // #16g-3: oldest message shown (phone history paging)
     @State private var selectedMessageIds: Set<String> = [] // Track selected messages for multi-select
     @State private var messageReceiverLoaders: [String: Int] = [:] // Store receiverLoader for each message (from Firebase)
@@ -176,6 +182,7 @@ struct GroupChattingScreen: View {
                 
                 // Message list (positioned above message input container, matching ChattingScreen)
                 messageListView
+                    .coordinateSpace(name: StickyDateTracker.space)   // date pills measure from the list's top
                 
                 // Bottom input area (matching ChattingScreen layout)
                 messageInputContainer
@@ -243,6 +250,16 @@ struct GroupChattingScreen: View {
                 }
             }
         )
+        .onChange(of: showGalleryPicker) { open in
+            // The list grows back when the attach panel closes: stay on the last message instead of
+            // leaving an empty gap under it.
+            // Remember it when the panel opens: a message sent from the panel lands under it, so the
+            // last row is hidden (isLastItemVisible false) by the time the panel closes.
+            if open { atBottomWhenPanelOpened = isLastItemVisible; return }
+            guard isLastItemVisible || atBottomWhenPanelOpened else { return }
+            atBottomWhenPanelOpened = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { scrollToBottom(animated: true) }
+        }
         .fullScreenCover(isPresented: $showCameraView) {
             GroupCameraGalleryView(group: group)
         }
@@ -320,12 +337,13 @@ struct GroupChattingScreen: View {
                 }
             )
         }
-        .fullScreenCover(isPresented: $showMultiContactPreview, onDismiss: {
+        .fullScreenCover(item: $contactPreviewBatch, onDismiss: {
+            showMultiContactPreview = false
             // Reset caption when dialog is dismissed
             multiContactPreviewCaption = ""
-        }) {
+        }) { batch in
             GroupMultiContactPreviewDialog(
-                selectedContacts: multiContactPreviewContacts,
+                selectedContacts: batch.contacts,
                 caption: $multiContactPreviewCaption,
                 group: group,
                 onSend: { caption in
@@ -333,6 +351,7 @@ struct GroupChattingScreen: View {
                 },
                 onDismiss: {
                     showMultiContactPreview = false
+                    contactPreviewBatch = nil
                 }
             )
         }
@@ -384,12 +403,13 @@ struct GroupChattingScreen: View {
                 }
             )
         }
-        .fullScreenCover(isPresented: $showMultiDocumentPreview, onDismiss: {
+        .fullScreenCover(item: $documentPreviewBatch, onDismiss: {
+            showMultiDocumentPreview = false
             // Reset caption when dialog is dismissed
             multiDocumentPreviewCaption = ""
-        }) {
+        }) { batch in
             GroupMultiDocumentPreviewDialog(
-                selectedDocuments: multiDocumentPreviewURLs,
+                selectedDocuments: batch.urls,
                 caption: $multiDocumentPreviewCaption,
                 group: group,
                 onSend: { caption in
@@ -397,6 +417,7 @@ struct GroupChattingScreen: View {
                 },
                 onDismiss: {
                     showMultiDocumentPreview = false
+                    documentPreviewBatch = nil
                 }
             )
         }
@@ -1513,6 +1534,8 @@ struct GroupChattingScreen: View {
                                 },
                                 isLastMessage: index == (isSearching ? filteredMessages.count : messages.count) - 1
                             )
+                            .chatDateHeader(chatDateLabel(at: index, in: isSearching ? filteredMessages : messages), tracker: dateTracker)
+                                    .chatDayRow(id: chatMessage.id, day: ChatDateHeader.day(timestamp: 0, currentDate: groupMessage.currentDate), tracker: dateTracker)
                             .id(chatMessage.id)
                             .onAppear {
                                 // Track last item visibility (matching ChattingScreen)
@@ -1543,6 +1566,11 @@ struct GroupChattingScreen: View {
                     guard done, !hasPerformedInitialScroll, !messages.isEmpty else { return }
                     hasPerformedInitialScroll = true
                     scrollToBottom(animated: false)
+                    // Photos/videos above get their real height only after the first scroll, so
+                    // the list stopped short of the end: settle on the last message again.
+                    if let lastId = messages.last?.id {
+                        settleAtBottom(proxy, id: lastId, delays: [0.1, 0.35])
+                    }
                     self.showScrollDownButton = false
                     self.isLastItemVisible = true
                     self.downArrowCount = 0
@@ -1559,6 +1587,11 @@ struct GroupChattingScreen: View {
                             withAnimation {
                                 proxy.scrollTo(lastMessageId, anchor: .bottom)
                             }
+                            // A message sent from a full screen preview is added while that screen
+                            // still covers the chat, where the scroll above does nothing.
+                            self.settleAtBottom(proxy, id: lastMessageId, delays: [0.4, 0.9, 1.6]   /* 1.6: a photo bunch grows once its images load */)
+                            // Sent with the attach panel open: go to it once the panel closes too.
+                            if self.showGalleryPicker { self.atBottomWhenPanelOpened = true }
                             // Hide scroll down button when scrolling to bottom
                             self.showScrollDownButton = false
                             self.isLastItemVisible = true
@@ -1603,8 +1636,11 @@ struct GroupChattingScreen: View {
                 .allowsHitTesting(true) // Allow counter to receive touches
             }
             
-            // Date card overlay
-            if showDateCard {
+            // Date pinned at the top of the list: the same pill as between messages.
+            StickyDatePill(tracker: dateTracker)
+
+            // Old date card: replaced by StickyDatePill above (never shown now).
+            if showDateCard && false {
                 dateCardView
                     .zIndex(1000) // Ensure it's on top
                     .padding(.top, 8)
@@ -2642,6 +2678,7 @@ struct GroupChattingScreen: View {
             
             // Show full-screen dialog for multi-document preview (matching Android)
             // At this point, multiDocumentPreviewURLs should be set and SwiftUI should have processed it
+            self.documentPreviewBatch = DocumentPreviewBatch(urls: self.multiDocumentPreviewURLs)
             self.showMultiDocumentPreview = true
             print("DocumentUpload: showMultiDocumentPreview set to: \(self.showMultiDocumentPreview)")
         }
@@ -2739,6 +2776,7 @@ struct GroupChattingScreen: View {
                 }
                 
                 print("ContactUpload: Showing preview dialog with \(self.multiContactPreviewContacts.count) contacts")
+                self.contactPreviewBatch = ContactPreviewBatch(contacts: self.multiContactPreviewContacts)
                 self.showMultiContactPreview = true
             }
         }
@@ -3053,6 +3091,14 @@ struct GroupChattingScreen: View {
     }
     
     // MARK: - Convert GroupChatMessage to ChatMessage (for MessageBubbleView)
+    /// Date pill above the first message of each day (ChatDateHeader; Android ChatDateHeaders).
+    private func chatDateLabel(at index: Int, in list: [GroupChatMessage]) -> (label: String, day: Date)? {
+        guard index >= 0, index < list.count else { return nil }
+        let day = ChatDateHeader.day(timestamp: 0, currentDate: list[index].currentDate)
+        let prev = index > 0 ? ChatDateHeader.day(timestamp: 0, currentDate: list[index - 1].currentDate) : nil
+        return ChatDateHeader.pill(day: day, previousDay: prev, isFirst: index == 0)
+    }
+
     private func convertGroupMessageToChatMessage(_ groupMessage: GroupChatMessage) -> ChatMessage {
         return ChatMessage(
             id: groupMessage.id,
@@ -3103,9 +3149,23 @@ struct GroupChattingScreen: View {
     }
     
     // MARK: - Fetch Messages (matching Android fetchMessages and ChattingScreen)
+    /// Time of a message: stored time for history, else the time in an id made on the phone;
+    /// unknown ones stay at the end in their order (Android same).
+    private func groupTime(_ m: GroupChatMessage) -> Int64 {
+        groupTsById[m.id] ?? ChatSync.pushKeyTime(m.id) ?? Int64.max
+    }
+
+    private func sortedByTime(_ list: [GroupChatMessage]) -> [GroupChatMessage] {
+        list.enumerated().sorted { a, b in
+            let ta = groupTime(a.element), tb = groupTime(b.element)
+            return ta != tb ? ta < tb : a.offset < b.offset
+        }.map { $0.element }
+    }
+
     private func fetchMessages(senderRoom: String, listener: (() -> Void)? = nil) {
         if isLoading { listener?(); return }
-        if !messages.isEmpty { listener?(); return }
+        // Pending (unsent) messages may already be on screen: still load the history (was skipped).
+        if initialLoadDone { listener?(); return }
         isLoading = true
 
         // #16g-3: the group history lives on the phone; nothing is read from Firebase.
@@ -3113,13 +3173,18 @@ struct GroupChattingScreen: View {
         do {
             let rows = LocalMessageStore.shared.pageWithTs(chatUid: ChatSync.groupChat(groupId), limit: 30)
             var list: [GroupChatMessage] = []
-            for (row, _) in rows.reversed() {
+            var times: [String: Int64] = [:]
+            for (row, ts) in rows.reversed() {
                 if let id = row["modelId"] as? String, let m = try? self.parseGroupMessageFromDict(row, messageId: id) {
                     list.append(m)
+                    times[id] = ts
                 }
             }
             DispatchQueue.main.async {
-                self.messages = list
+                self.groupTsById.merge(times) { _, new in new }
+                // Keep pending messages already shown (they used to be wiped here), in time order.
+                let ids = Set(list.map { $0.id })
+                self.messages = self.sortedByTime(list + self.messages.filter { !ids.contains($0.id) })
                 self.groupOldestTs = rows.last?.1
                 self.hasMoreMessages = rows.count >= 30
                 for message in list { if let date = message.currentDate { self.uniqueDates.insert(date) } }
@@ -3492,6 +3557,39 @@ struct GroupChattingScreen: View {
     }
     
     // MARK: - Load Pending Group Messages (matching Android loadPendingMessages on onResume)
+    /// Ids being sent again right now (the screen can appear twice in a row).
+    private static var resendingGroupIds = Set<String>()
+
+    /// Send again pending text/contact messages that never reached the server (server error, app
+    /// closed mid-upload). Older than a minute only: a fresh one may still be uploading. Media needs
+    /// the picked files, which the pending row doesn't keep reliably (Android same).
+    private func resendPendingGroupMessages(_ pending: [ChatMessage]) {
+        let groupId = group.groupId
+        let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        let token = UserDefaults.standard.string(forKey: Constant.FCM_TOKEN) ?? ""
+        let cutoff = Date().timeIntervalSince1970 - 60
+        for p in pending where p.timestamp < cutoff
+            && (p.dataType == Constant.Text || p.dataType == Constant.contact) {
+            if ChatSync.groupHas(groupId: groupId, modelId: p.id) {
+                // It did go out: just clear the pending row and the progress.
+                checkMessageInFirebaseAndStopProgress(messageId: p.id, groupId: groupId)
+                continue
+            }
+            guard var model = messages.first(where: { $0.id == p.id }),
+                  !Self.resendingGroupIds.contains(p.id) else { continue }
+            Self.resendingGroupIds.insert(p.id)
+            model.createdBy = myUid
+            model.receiverUid = groupId
+            NSLog("📤 [Group] Sending pending message again: \(p.id)")
+            MessageUploadService.shared.uploadGroupMessage(model: model, filePath: nil, userFTokenKey: token) { success, _ in
+                DispatchQueue.main.async {
+                    Self.resendingGroupIds.remove(p.id)
+                    if success { self.checkMessageInFirebaseAndStopProgress(messageId: p.id, groupId: groupId) }
+                }
+            }
+        }
+    }
+
     private func loadPendingGroupMessages() {
         let groupId = group.groupId
         print("📱 [loadPendingGroupMessages] Loading pending group messages for group: \(groupId)")
@@ -3557,11 +3655,8 @@ struct GroupChattingScreen: View {
                 }
                 
                 if addedCount > 0 {
-                    // Sort messages by timestamp (matching Android)
-                    self.messages.sort { msg1, msg2 in
-                        // Use timestamp if available, otherwise use currentDate
-                        return true // Keep insertion order for now
-                    }
+                    self.messages = self.sortedByTime(self.messages)
+                    self.resendPendingGroupMessages(pendingMessages)
                     
                     print("📱 [loadPendingGroupMessages] ✅ Added \(addedCount) pending group messages to UI (skipped \(skippedCount) duplicates)")
                 } else {
@@ -4045,6 +4140,16 @@ struct GroupChattingScreen: View {
         }
     }
     
+    /// Scroll to `id` again after each delay, while it is still the last message.
+    private func settleAtBottom(_ proxy: ScrollViewProxy, id: String, delays: [Double]) {
+        for delay in delays {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard self.messages.last?.id == id else { return }
+                proxy.scrollTo(id, anchor: .bottom)
+            }
+        }
+    }
+
     // MARK: - Scroll To Bottom (matching ChattingScreen)
     private func scrollToBottom(animated: Bool) {
         let currentMessages = isSearching ? filteredMessages : messages

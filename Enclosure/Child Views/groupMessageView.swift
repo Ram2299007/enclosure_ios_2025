@@ -136,10 +136,10 @@ struct groupMessageView: View {
                 lastBackPressTime = Date.distantPast
                 mainvectorTintColor = getMainvectorTintColor(for: Constant.themeColor) // Initialize tint color
                 
-                if !hasLoadedGroups {
-                    hasLoadedGroups = true
-                    viewModel.fetchGroups(uid: Constant.SenderIdMy)
-                }
+                // Every time (cached groups show first): coming back from a group chat, its last
+                // message and time showed only after switching tabs.
+                hasLoadedGroups = true
+                viewModel.fetchGroups(uid: Constant.SenderIdMy)
             }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ThemeColorUpdated"))) { _ in
                 mainvectorTintColor = getMainvectorTintColor(for: Constant.themeColor) // Update tint color when theme changes
@@ -147,6 +147,8 @@ struct groupMessageView: View {
             .onChange(of: isNewGroupPresented) { newValue in
                 // When returning from NewGroupView, reset all back button states
                 if !newValue {
+                    // A group made there shows at once (it showed only after switching tabs).
+                    viewModel.fetchGroups(uid: Constant.SenderIdMy)
                     // Disable button immediately to prevent any presses during state transition
                     isBackButtonEnabled = false
                     
@@ -858,7 +860,7 @@ struct GroupModel: Identifiable, Codable {
             lastMessage = trimmedMessage
         }
         
-        if let sent = item.sent_time, !sent.isEmpty {
+        if let sent = item.displayTime, !sent.isEmpty {
             lastMessageTime = sent
         } else if let sr = item.sr_nos {
             lastMessageTime = "ID \(sr)"

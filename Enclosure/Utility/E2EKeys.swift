@@ -127,8 +127,22 @@ enum E2EKeys {
 
     /// Cached public key of `uid` (even if due for a refresh), or nil. No network.
     static func cachedPublicKey(of uid: String) -> Data? {
-        lock.lock(); defer { lock.unlock() }
-        return peerKeys[uid]
+        lock.lock()
+        if let k = peerKeys[uid] { lock.unlock(); return k }
+        lock.unlock()
+        // After an app restart the memory cache is empty: use the key saved by the last fetch
+        // (a group push sealed on the main thread went out without content until then).
+        if let saved = shared?.string(forKey: "e2e_peer_" + uid).flatMap({ Data(base64Encoded: $0) }),
+           saved.count == 32 {
+            lock.lock(); if peerKeys[uid] == nil { peerKeys[uid] = saved }; lock.unlock()
+            return saved
+        }
+        // Not known yet: fetch it in the background so the next push has it.
+        lock.lock(); let fetchedBefore = peerFetchedAt[uid] != nil; lock.unlock()
+        if Thread.isMainThread, !uid.isEmpty, !fetchedBefore {
+            DispatchQueue.global(qos: .utility).async { fetch([uid]) }
+        }
+        return nil
     }
 
     /// Forget a cached key, e.g. after a message failed to open (they may have a new phone).

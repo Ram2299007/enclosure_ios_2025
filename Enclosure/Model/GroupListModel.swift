@@ -40,6 +40,7 @@ struct GroupListItem: Codable, Identifiable {
     let group_members_count: String?
     let group_members: [GroupMember]?
     let sent_time: String?
+    let created_time: String?   // when the group was made, server time (UTC), "2026-12-06 05:21:30"
     let dec_flg: String?
     let l_msg: String?
     let data_type: String?
@@ -54,6 +55,7 @@ struct GroupListItem: Codable, Identifiable {
         case group_members_count
         case group_members
         case sent_time
+        case created_time
         case dec_flg
         case l_msg
         case data_type
@@ -70,9 +72,28 @@ struct GroupListItem: Codable, Identifiable {
         group_members_count = try container.decodeFlexibleStringIfPresent(forKey: .group_members_count)
         group_members = try container.decodeIfPresent([GroupMember].self, forKey: .group_members)
         sent_time = try container.decodeFlexibleStringIfPresent(forKey: .sent_time)
+        created_time = try container.decodeFlexibleStringIfPresent(forKey: .created_time)
         dec_flg = try container.decodeFlexibleStringIfPresent(forKey: .dec_flg)
         l_msg = try container.decodeFlexibleStringIfPresent(forKey: .l_msg)
         data_type = try container.decodeFlexibleStringIfPresent(forKey: .data_type)
+    }
+
+    /// The time to show: a group with no messages yet shows when it was made, which the server
+    /// sends in UTC ("05:21 AM" at 10:51 in India), so it is shown in this phone's time.
+    var displayTime: String? {
+        if dec_flg == "0", let created = created_time, !created.isEmpty {
+            let input = DateFormatter()
+            input.locale = Locale(identifier: "en_US_POSIX")
+            input.timeZone = TimeZone(identifier: "UTC")
+            input.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            if let date = input.date(from: created) {
+                let output = DateFormatter()
+                output.locale = Locale(identifier: "en_US_POSIX")
+                output.dateFormat = "hh:mm a"
+                return output.string(from: date)
+            }
+        }
+        return sent_time
     }
 }
 

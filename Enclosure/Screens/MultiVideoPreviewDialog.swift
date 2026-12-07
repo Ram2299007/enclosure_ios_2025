@@ -479,6 +479,9 @@ struct MultiVideoPreviewDialog: View {
                                     lockQueue.sync { uploadErrors.append(error) }
                                     dispatchGroup.leave()
                                 case .success(let videoData):
+                                    // Keep the sender's own copy (Enclosure/Media/Videos, like the group
+                                    // chat): without it the sent video showed a download button to its sender.
+                                    Self.saveSentVideoLocally(data: videoData, fileName: videoFileName)
                                     self.uploadVideoFileToFirebase(data: videoData, remoteFileName: videoFileName) { videoUploadResult in
                                         switch videoUploadResult {
                                         case .failure(let error):
@@ -581,6 +584,9 @@ struct MultiVideoPreviewDialog: View {
                 
                 // Add message to UI immediately with progress bar (matching Android messageList.add + itemAdd)
                 onMessageAdded?(newMessage)
+                // The pickers that open this dialog have no way to pass onMessageAdded, so the
+                // open chat also hears about the message here (else it showed only after reopening).
+                NotificationCenter.default.post(name: .chatMessageAddedLocally, object: newMessage)
                 
                 let userFTokenKey = UserDefaults.standard.string(forKey: Constant.FCM_TOKEN) ?? ""
                 
@@ -606,6 +612,20 @@ struct MultiVideoPreviewDialog: View {
         }
     }
     
+    /// Save a sent video where the chat looks for it (Documents/Enclosure/Media/Videos/<fileName>).
+    private static func saveSentVideoLocally(data: Data, fileName: String) {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = documents.appendingPathComponent("Enclosure/Media/Videos", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+        let url = dir.appendingPathComponent(fileName)
+        guard !FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            print("⚠️ [LOCAL_STORAGE] Could not keep the sent video: \(error.localizedDescription)")
+        }
+    }
+
     // Generate thumbnail from video asset
     private func generateVideoThumbnail(asset: PHAsset, completion: @escaping (Result<Data, Error>) -> Void) {
         let options = PHImageRequestOptions()
@@ -789,3 +809,9 @@ struct VideoPlayerViewController: UIViewControllerRepresentable {
     }
 }
 
+
+
+extension Notification.Name {
+    /// A 1:1 message (ChatMessage) was just created on this device and should show in its open chat.
+    static let chatMessageAddedLocally = Notification.Name("ChatMessageAddedLocally")
+}
