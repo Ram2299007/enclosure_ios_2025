@@ -126,6 +126,7 @@ struct GroupChattingScreen: View {
     @State private var initiallyLoadedMessageIds: Set<String> = [] // Prevent duplicates from listener
     @State private var liveWindowStartKey: String? = nil // oldest key of the first page
     @State private var hasMoreMessages: Bool = true // Track if there are more messages to load
+    @State private var groupTsById: [String: Int64] = [:] // stored time of history messages shown
     @State private var groupOldestTs: Int64? = nil // #16g-3: oldest message shown (phone history paging)
     @State private var selectedMessageIds: Set<String> = [] // Track selected messages for multi-select
     @State private var messageReceiverLoaders: [String: Int] = [:] // Store receiverLoader for each message (from Firebase)
@@ -3148,9 +3149,23 @@ struct GroupChattingScreen: View {
     }
     
     // MARK: - Fetch Messages (matching Android fetchMessages and ChattingScreen)
+    /// Time of a message: stored time for history, else the time in an id made on the phone;
+    /// unknown ones stay at the end in their order (Android same).
+    private func groupTime(_ m: GroupChatMessage) -> Int64 {
+        groupTsById[m.id] ?? ChatSync.pushKeyTime(m.id) ?? Int64.max
+    }
+
+    private func sortedByTime(_ list: [GroupChatMessage]) -> [GroupChatMessage] {
+        list.enumerated().sorted { a, b in
+            let ta = groupTime(a.element), tb = groupTime(b.element)
+            return ta != tb ? ta < tb : a.offset < b.offset
+        }.map { $0.element }
+    }
+
     private func fetchMessages(senderRoom: String, listener: (() -> Void)? = nil) {
         if isLoading { listener?(); return }
-        if !messages.isEmpty { listener?(); return }
+        // Pending (unsent) messages may already be on screen: still load the history (was skipped).
+        if initialLoadDone { listener?(); return }
         isLoading = true
 
         // #16g-3: the group history lives on the phone; nothing is read from Firebase.
@@ -3158,13 +3173,18 @@ struct GroupChattingScreen: View {
         do {
             let rows = LocalMessageStore.shared.pageWithTs(chatUid: ChatSync.groupChat(groupId), limit: 30)
             var list: [GroupChatMessage] = []
-            for (row, _) in rows.reversed() {
+            var times: [String: Int64] = [:]
+            for (row, ts) in rows.reversed() {
                 if let id = row["modelId"] as? String, let m = try? self.parseGroupMessageFromDict(row, messageId: id) {
                     list.append(m)
+                    times[id] = ts
                 }
             }
             DispatchQueue.main.async {
-                self.messages = list
+                self.groupTsById.merge(times) { _, new in new }
+                // Keep pending messages already shown (they used to be wiped here), in time order.
+                let ids = Set(list.map { $0.id })
+                self.messages = self.sortedByTime(list + self.messages.filter { !ids.contains($0.id) })
                 self.groupOldestTs = rows.last?.1
                 self.hasMoreMessages = rows.count >= 30
                 for message in list { if let date = message.currentDate { self.uniqueDates.insert(date) } }
@@ -3537,6 +3557,39 @@ struct GroupChattingScreen: View {
     }
     
     // MARK: - Load Pending Group Messages (matching Android loadPendingMessages on onResume)
+    /// Ids being sent again right now (the screen can appear twice in a row).
+    private static var resendingGroupIds = Set<String>()
+
+    /// Send again pending text/contact messages that never reached the server (server error, app
+    /// closed mid-upload). Older than a minute only: a fresh one may still be uploading. Media needs
+    /// the picked files, which the pending row doesn't keep reliably (Android same).
+    private func resendPendingGroupMessages(_ pending: [ChatMessage]) {
+        let groupId = group.groupId
+        let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        let token = UserDefaults.standard.string(forKey: Constant.FCM_TOKEN) ?? ""
+        let cutoff = Date().timeIntervalSince1970 - 60
+        for p in pending where p.timestamp < cutoff
+            && (p.dataType == Constant.Text || p.dataType == Constant.contact) {
+            if ChatSync.groupHas(groupId: groupId, modelId: p.id) {
+                // It did go out: just clear the pending row and the progress.
+                checkMessageInFirebaseAndStopProgress(messageId: p.id, groupId: groupId)
+                continue
+            }
+            guard var model = messages.first(where: { $0.id == p.id }),
+                  !Self.resendingGroupIds.contains(p.id) else { continue }
+            Self.resendingGroupIds.insert(p.id)
+            model.createdBy = myUid
+            model.receiverUid = groupId
+            NSLog("📤 [Group] Sending pending message again: \(p.id)")
+            MessageUploadService.shared.uploadGroupMessage(model: model, filePath: nil, userFTokenKey: token) { success, _ in
+                DispatchQueue.main.async {
+                    Self.resendingGroupIds.remove(p.id)
+                    if success { self.checkMessageInFirebaseAndStopProgress(messageId: p.id, groupId: groupId) }
+                }
+            }
+        }
+    }
+
     private func loadPendingGroupMessages() {
         let groupId = group.groupId
         print("📱 [loadPendingGroupMessages] Loading pending group messages for group: \(groupId)")
@@ -3602,11 +3655,8 @@ struct GroupChattingScreen: View {
                 }
                 
                 if addedCount > 0 {
-                    // Sort messages by timestamp (matching Android)
-                    self.messages.sort { msg1, msg2 in
-                        // Use timestamp if available, otherwise use currentDate
-                        return true // Keep insertion order for now
-                    }
+                    self.messages = self.sortedByTime(self.messages)
+                    self.resendPendingGroupMessages(pendingMessages)
                     
                     print("📱 [loadPendingGroupMessages] ✅ Added \(addedCount) pending group messages to UI (skipped \(skippedCount) duplicates)")
                 } else {

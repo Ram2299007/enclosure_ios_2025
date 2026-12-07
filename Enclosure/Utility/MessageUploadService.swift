@@ -410,8 +410,11 @@ class MessageUploadService {
         // #16g-3: the group history lives on the phone (no Firebase copy any more);
         // members get the message through the inbox (sendGroupToMembersThroughInbox).
         _ = chatKey
+        // Kept at the time it was written (ids made on the phone carry it), so a message sent
+        // again later stays under its own date (Android same).
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
         ChatSync.groupMessageSaved(groupId: model.receiverUid, modelId: model.id, body: messageMap,
-                                   ts: Int64(Date().timeIntervalSince1970 * 1000))
+                                   ts: min(ChatSync.pushKeyTime(model.id) ?? now, now))
         completion(true)
     }
     
