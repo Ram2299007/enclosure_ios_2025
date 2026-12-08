@@ -22,6 +22,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     // Scene configuration is handled in Info.plist
     
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil) -> Bool {
+        // App Store purchases: renewals and approvals that arrive while the app runs or was closed
+        Task { @MainActor in StoreManager.shared.start() }
         NSLog("🚨🚨🚨 [ENCLOSURE_APP] ========================================")
         NSLog("🚨 [ENCLOSURE_APP] APP LAUNCHED - LOGGING TEST")
         NSLog("🚨🚨🚨 [ENCLOSURE_APP] ========================================")
@@ -66,6 +68,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                     ? AnyView(RestoreBackupView { top?.presentedViewController?.dismiss(animated: true) })
                     : which == "pay"   // `-openChatBackup pay`: the Premium plans screen
                     ? AnyView(NavigationStack { PayView() })
+                    : which == "ad"   // `-openChatBackup ad`: the Post Advertise screen (App Store packs)
+                    ? AnyView(PostAdvertiseView())
                     : which == "number"   // `-openChatBackup number`: the login phone-number screen
                     ? AnyView(NavigationStack { whatsYourNumber() })
                     : AnyView(NavigationStack { ChatBackupView() })
@@ -577,16 +581,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         NSLog("📤 [AppDelegate] Options: \(options)")
         print("📤 [AppDelegate] Options: \(options)")
         
-        if url.scheme == "enclosure" && url.host == "subscription-result" {
-            NotificationCenter.default.post(name: NSNotification.Name("CashfreeSubscriptionResult"), object: url)
-            return true
-        }
-
-        if url.scheme == "enclosure" && url.host == "payment-result" {
-            NotificationCenter.default.post(name: NSNotification.Name("CashfreePaymentResult"), object: url)
-            return true
-        }
-
         if url.scheme == "enclosure" && url.host == "share" {
             NSLog("📤 [AppDelegate] ✅ URL matches enclosure://share - posting notification")
             print("📤 [AppDelegate] ✅ URL matches enclosure://share - posting notification")

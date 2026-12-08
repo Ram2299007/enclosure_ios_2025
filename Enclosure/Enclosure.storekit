@@ -1,0 +1,431 @@
+{
+  "appPolicies": {
+    "eula": "",
+    "policies": [
+      {
+        "locale": "en_US",
+        "policyText": "",
+        "policyURL": ""
+      }
+    ]
+  },
+  "identifier": "A4A0E3E2-A790-4519-A9C3-B0ADECAAC3BE",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "250",
+      "familyShareable": false,
+      "internalID": "1910899350",
+      "localizations": [
+        {
+          "description": "Basic ad for 1 day",
+          "displayName": "Ad Basic 1 day",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t1_d1",
+      "referenceName": "Ad tier 1 1 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "750",
+      "familyShareable": false,
+      "internalID": "2908649000",
+      "localizations": [
+        {
+          "description": "Basic ad for 3 days",
+          "displayName": "Ad Basic 3 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t1_d3",
+      "referenceName": "Ad tier 1 3 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "1750",
+      "familyShareable": false,
+      "internalID": "2686044817",
+      "localizations": [
+        {
+          "description": "Basic ad for 7 days",
+          "displayName": "Ad Basic 7 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t1_d7",
+      "referenceName": "Ad tier 1 7 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "3750",
+      "familyShareable": false,
+      "internalID": "9588682721",
+      "localizations": [
+        {
+          "description": "Basic ad for 15 days",
+          "displayName": "Ad Basic 15 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t1_d15",
+      "referenceName": "Ad tier 1 15 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "7500",
+      "familyShareable": false,
+      "internalID": "3124531681",
+      "localizations": [
+        {
+          "description": "Basic ad for 30 days",
+          "displayName": "Ad Basic 30 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t1_d30",
+      "referenceName": "Ad tier 1 30 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "500",
+      "familyShareable": false,
+      "internalID": "2396216322",
+      "localizations": [
+        {
+          "description": "Standard ad for 1 day",
+          "displayName": "Ad Standard 1 day",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t2_d1",
+      "referenceName": "Ad tier 2 1 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "1500",
+      "familyShareable": false,
+      "internalID": "2345308313",
+      "localizations": [
+        {
+          "description": "Standard ad for 3 days",
+          "displayName": "Ad Standard 3 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t2_d3",
+      "referenceName": "Ad tier 2 3 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "3500",
+      "familyShareable": false,
+      "internalID": "5540366812",
+      "localizations": [
+        {
+          "description": "Standard ad for 7 days",
+          "displayName": "Ad Standard 7 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t2_d7",
+      "referenceName": "Ad tier 2 7 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "7500",
+      "familyShareable": false,
+      "internalID": "2838985607",
+      "localizations": [
+        {
+          "description": "Standard ad for 15 days",
+          "displayName": "Ad Standard 15 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t2_d15",
+      "referenceName": "Ad tier 2 15 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "15000",
+      "familyShareable": false,
+      "internalID": "2850435904",
+      "localizations": [
+        {
+          "description": "Standard ad for 30 days",
+          "displayName": "Ad Standard 30 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t2_d30",
+      "referenceName": "Ad tier 2 30 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "1000",
+      "familyShareable": false,
+      "internalID": "4178688382",
+      "localizations": [
+        {
+          "description": "Plus ad for 1 day",
+          "displayName": "Ad Plus 1 day",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t3_d1",
+      "referenceName": "Ad tier 3 1 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "3000",
+      "familyShareable": false,
+      "internalID": "2665135761",
+      "localizations": [
+        {
+          "description": "Plus ad for 3 days",
+          "displayName": "Ad Plus 3 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t3_d3",
+      "referenceName": "Ad tier 3 3 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "7000",
+      "familyShareable": false,
+      "internalID": "8882175296",
+      "localizations": [
+        {
+          "description": "Plus ad for 7 days",
+          "displayName": "Ad Plus 7 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t3_d7",
+      "referenceName": "Ad tier 3 7 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "15000",
+      "familyShareable": false,
+      "internalID": "2922692808",
+      "localizations": [
+        {
+          "description": "Plus ad for 15 days",
+          "displayName": "Ad Plus 15 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t3_d15",
+      "referenceName": "Ad tier 3 15 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "30000",
+      "familyShareable": false,
+      "internalID": "2817462333",
+      "localizations": [
+        {
+          "description": "Plus ad for 30 days",
+          "displayName": "Ad Plus 30 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t3_d30",
+      "referenceName": "Ad tier 3 30 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "2000",
+      "familyShareable": false,
+      "internalID": "8884425882",
+      "localizations": [
+        {
+          "description": "Max ad for 1 day",
+          "displayName": "Ad Max 1 day",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t4_d1",
+      "referenceName": "Ad tier 4 1 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "6000",
+      "familyShareable": false,
+      "internalID": "1946104889",
+      "localizations": [
+        {
+          "description": "Max ad for 3 days",
+          "displayName": "Ad Max 3 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t4_d3",
+      "referenceName": "Ad tier 4 3 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "14000",
+      "familyShareable": false,
+      "internalID": "1669773023",
+      "localizations": [
+        {
+          "description": "Max ad for 7 days",
+          "displayName": "Ad Max 7 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t4_d7",
+      "referenceName": "Ad tier 4 7 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "30000",
+      "familyShareable": false,
+      "internalID": "2496619918",
+      "localizations": [
+        {
+          "description": "Max ad for 15 days",
+          "displayName": "Ad Max 15 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t4_d15",
+      "referenceName": "Ad tier 4 15 days",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "60000",
+      "familyShareable": false,
+      "internalID": "1466432859",
+      "localizations": [
+        {
+          "description": "Max ad for 30 days",
+          "displayName": "Ad Max 30 days",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ad_t4_d30",
+      "referenceName": "Ad tier 4 30 days",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_applicationInternalID": "",
+    "_askToBuyEnabled": false,
+    "_billingGracePeriodEnabled": false,
+    "_billingIssuesEnabled": false,
+    "_developerTeamID": "",
+    "_disableDialogs": false,
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_renewalBillingIssuesEnabled": false,
+    "_storefront": "IND",
+    "_storeKitErrors": [],
+    "_timeRate": 0
+  },
+  "subscriptionGroups": [
+    {
+      "id": "21500001",
+      "localizations": [],
+      "name": "Enclosure Premium",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "19",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "2840151328",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Sleep Lock and Themes for 1 month",
+              "displayName": "Enclosure Premium 1 Month",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "premium_m1",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Premium 1 Month",
+          "subscriptionGroupID": "21500001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "49",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6277748002",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Sleep Lock and Themes for 3 months",
+              "displayName": "Enclosure Premium 3 Months",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "premium_m3",
+          "recurringSubscriptionPeriod": "P3M",
+          "referenceName": "Premium 3 Months",
+          "subscriptionGroupID": "21500001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "89",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "2834547084",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Sleep Lock and Themes for 6 months",
+              "displayName": "Enclosure Premium 6 Months",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "premium_m6",
+          "recurringSubscriptionPeriod": "P6M",
+          "referenceName": "Premium 6 Months",
+          "subscriptionGroupID": "21500001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "169",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "2639497506",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Sleep Lock and Themes for 1 year",
+              "displayName": "Enclosure Premium 1 Year",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "premium_y1",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Premium 1 Year",
+          "subscriptionGroupID": "21500001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

@@ -2740,7 +2740,7 @@ class ApiService {
     func postAdvertisement(uid: String, country: String, category: String,
                            title: String, description: String, link: String,
                            budget: String, duration: String, states: String,
-                           orderId: String,
+                           iapPlatform: String, iapProductId: String, iapToken: String,
                            mediaData: [Data] = [],
                            completion: @escaping (Bool, String) -> Void) {
         let endpoint = Constant.baseURL + "post_advertise"
@@ -2750,8 +2750,9 @@ class ApiService {
                 "uid": uid, "country": country, "category": category,
                 "title": title, "description": description, "link": link,
                 "budget": budget, "duration": duration, "states": states,
-                // the server posts the ad only against this paid order (exactly budget x duration, once)
-                "order_id": orderId
+                // the server posts the ad only against this store purchase (checked with Apple /
+                // Google, used once); the pack decides the daily tier and the days
+                "iap_platform": iapPlatform, "iap_product_id": iapProductId, "iap_token": iapToken
             ] {
                 if let d = val.data(using: .utf8) { form.append(d, withName: key) }
             }
@@ -2769,36 +2770,12 @@ class ApiService {
         }
     }
 
-    // MARK: - Cashfree Order API
-
-    func createCashfreeOrder(uid: String, amount: Double, currency: String,
-                              customerPhone: String,
-                              completion: @escaping (Bool, String, String) -> Void) {
-        let endpoint = Constant.baseURL + "create_cashfree_order"
-        let params: [String: String] = [
-            "uid": uid,
-            "amount": String(format: "%.2f", amount),
-            "currency": currency,
-            "customer_phone": customerPhone
-        ]
-        EnclosureAF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
-            .responseData { [weak self] response in
-                let raw = response.data.flatMap { String(data: $0, encoding: .utf8) } ?? "(nil)"
-                let status = response.response?.statusCode ?? -1
-                guard let json = self?.parseStoryResponse(response.data),
-                      (json["success"] as? String) == "1",
-                      let sessionId = json["payment_session_id"] as? String,
-                      let orderId   = json["order_id"] as? String
-                else { completion(false, "", ""); return }
-                completion(true, sessionId, orderId)
-            }
-    }
+    // MARK: - Premium (App Store / Google Play subscriptions)
 
     func getPremiumStatus(uid: String, completion: @escaping (_ unlocked: Bool, _ expiryTimestamp: Double) -> Void) {
         let endpoint = Constant.baseURL + "get_premium_status"
         EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
             .responseData { [weak self] response in
-                let rawString = response.data.flatMap { String(data: $0, encoding: .utf8) } ?? "nil"
                 guard let json = self?.parseStoryResponse(response.data),
                       (json["success"] as? String) == "1" else {
                     completion(false, 0)
@@ -2810,120 +2787,21 @@ class ApiService {
             }
     }
 
-    func verifyPaymentAndSavePremium(uid: String, orderId: String, completion: @escaping (_ success: Bool, _ expiryTimestamp: Double) -> Void) {
-        let endpoint = Constant.baseURL + "verify_payment"
-        let params: [String: String] = ["uid": uid, "order_id": orderId]
+    /// Gives a store purchase of a premium subscription to the server, which checks it with
+    /// Apple / Google and returns the premium expiry. token = signed transaction (iOS).
+    func verifyIapPremium(uid: String, platform: String, productId: String, token: String,
+                          completion: @escaping (_ ok: Bool, _ expiryTimestamp: Double, _ message: String) -> Void) {
+        let endpoint = Constant.baseURL + "iap_verify_premium"
+        let params = ["uid": uid, "platform": platform, "product_id": productId, "token": token]
         EnclosureAF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
             .responseData { [weak self] response in
-                guard let json = self?.parseStoryResponse(response.data),
-                      (json["success"] as? String) == "1" else {
-                    completion(false, 0)
+                guard let json = self?.parseStoryResponse(response.data) else {
+                    completion(false, 0, "Could not reach the server. Your purchase is safe and will be applied automatically.")
                     return
                 }
-                let expiry = json["expiry_timestamp"] as? Double ?? 0
-                completion(true, expiry)
-            }
-    }
-
-    func verifyCashfreePayment(orderId: String, completion: @escaping (Bool) -> Void) {
-        // Route to IPG verify if order was created via IPG
-        let isIPG = orderId.hasPrefix("ENCIPG_")
-        let endpoint = Constant.baseURL + (isIPG ? "verify_cashfree_ipg_payment" : "verify_cashfree_payment")
-        EnclosureAF.request(endpoint, method: .post,
-                   parameters: ["order_id": orderId],
-                   encoding: URLEncoding.default)
-            .responseData { [weak self] response in
-                let ok = (self?.parseStoryResponse(response.data)?["success"] as? String) == "1"
-                completion(ok)
-            }
-    }
-
-    /// Plans and prices for this user's country (the server decides the price). nil on failure.
-    func getPremiumPlans(uid: String, completion: @escaping ([String: Any]?) -> Void) {
-        let endpoint = Constant.baseURL + "get_premium_plans"
-        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid], encoding: URLEncoding.default)
-            .responseData { [weak self] response in
-                guard let json = self?.parseStoryResponse(response.data),
-                      (json["success"] as? String) == "1",
-                      json["plans"] is [[String: Any]] else { completion(nil); return }
-                completion(json)
-            }
-    }
-
-    /// Cashfree order for a premium plan id (m1, m3, m6, y1). Amount and currency come from the server.
-    func createPremiumOrder(uid: String, plan: String,
-                            completion: @escaping (_ ok: Bool, _ sessionId: String, _ orderId: String, _ cfEnv: String) -> Void) {
-        let endpoint = Constant.baseURL + "create_premium_order"
-        EnclosureAF.request(endpoint, method: .post, parameters: ["uid": uid, "plan": plan], encoding: URLEncoding.default)
-            .responseData { [weak self] response in
-                guard let json = self?.parseStoryResponse(response.data),
-                      (json["success"] as? String) == "1",
-                      let sessionId = json["payment_session_id"] as? String,
-                      let orderId = json["order_id"] as? String
-                else { completion(false, "", "", ""); return }
-                completion(true, sessionId, orderId, json["cf_env"] as? String ?? "SANDBOX")
-            }
-    }
-
-    func createCashfreeIPGOrder(uid: String, amount: Double, currency: String,
-                                customerPhone: String, customerEmail: String,
-                                completion: @escaping (Bool, String, String) -> Void) {
-        let endpoint = Constant.baseURL + "create_cashfree_ipg_order"
-        let params: [String: String] = [
-            "uid": uid,
-            "amount": String(format: "%.2f", amount),
-            "currency": currency,
-            "customer_phone": customerPhone,
-            "customer_email": customerEmail
-        ]
-        EnclosureAF.request(endpoint, method: .post, parameters: params, encoding: URLEncoding.default)
-            .responseData { [weak self] response in
-                let raw = response.data.flatMap { String(data: $0, encoding: .utf8) } ?? "(nil)"
-                let status = response.response?.statusCode ?? -1
-                guard let json = self?.parseStoryResponse(response.data),
-                      (json["success"] as? String) == "1",
-                      let sessionId = json["payment_session_id"] as? String,
-                      let orderId   = json["order_id"] as? String
-                else { completion(false, "", ""); return }
-                completion(true, sessionId, orderId)
-            }
-    }
-
-    func createCashfreePremiumSubscription(uid: String, phone: String,
-                                           completion: @escaping (Bool, String, String, String) -> Void) {
-        let endpoint = Constant.baseURL + "create_cashfree_premium_subscription"
-        EnclosureAF.request(endpoint, method: .post,
-                   parameters: ["uid": uid, "customer_phone": phone],
-                   encoding: URLEncoding.default)
-            .responseData { [weak self] response in
-                let raw = response.data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                guard let json = self?.parseStoryResponse(response.data) else {
-                    completion(false, "", "", "Server error. Please try again."); return
-                }
-                let serverMsg = json["message"] as? String ?? ""
-                guard (json["success"] as? String) == "1",
-                      let subId    = json["subscription_id"] as? String,
-                      let authLink = json["auth_link"] as? String
-                else {
-                    let errMsg = serverMsg.isEmpty ? "Could not start subscription. Please try again." : serverMsg
-                    completion(false, "", "", errMsg); return
-                }
-                completion(true, subId, authLink, "")
-            }
-    }
-
-    func getCashfreeSubscriptionStatus(subscriptionId: String,
-                                       completion: @escaping (Bool, String) -> Void) {
-        let endpoint = Constant.baseURL + "get_cashfree_subscription_status"
-        EnclosureAF.request(endpoint, method: .post,
-                   parameters: ["subscription_id": subscriptionId],
-                   encoding: URLEncoding.default)
-            .responseData { [weak self] response in
-                guard let json = self?.parseStoryResponse(response.data),
-                      (json["success"] as? String) == "1",
-                      let status = json["status"] as? String
-                else { completion(false, "UNKNOWN"); return }
-                completion(true, status)
+                let ok = (json["success"] as? String) == "1"
+                let expiry = (json["expiry_timestamp"] as? Double) ?? Double(json["expiry_timestamp"] as? String ?? "") ?? 0
+                completion(ok, expiry, json["message"] as? String ?? "")
             }
     }
 

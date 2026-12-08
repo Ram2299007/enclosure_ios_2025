@@ -1,4 +1,5 @@
 import SwiftUI
+import StoreKit
 
 // MARK: - PayView
 
@@ -14,28 +15,29 @@ struct PayView: View {
     @State private var expiryDateString = ""
     @State private var remainingDays: Int = 0
 
-    // Payment flow
+    // Payment flow (App Store auto-renewing subscriptions)
     @State private var isPaymentLoading = false
-    @State private var showNativePayment = false
-    @State private var pendingSessionId = ""
-    @State private var pendingOrderId = ""
     @State private var paymentErrorMessage: String? = nil
+    @State private var infoMessage: String? = nil
 
-    // Plans come from the server (get_premium_plans): the price depends on the country of the
-    // user's verified phone number and is decided by the server, never by the app.
-    @State private var plans: [[String: Any]]? = nil
-    @State private var plansFailed = false
+    // Products from the App Store: the price shown is the App Store price for this Apple ID's
+    // country; the server checks every purchase before premium unlocks.
+    @State private var products: [String: Product] = [:]
+    @State private var productsFailed = false
     @State private var selectedPlan = "y1"
 
-    private var selectedPlanInfo: [String: Any]? {
-        guard let plans = plans, !plans.isEmpty else { return nil }
-        return plans.first { ($0["id"] as? String) == selectedPlan } ?? plans.last
+    private var plans: [(plan: String, productId: String, months: Int, label: String)] {
+        IAPProducts.premiumPlans.filter { products[$0.productId] != nil }
     }
-    private var priceLabel: String { selectedPlanInfo?["price"] as? String ?? "" }
+    private var selectedEntry: (plan: String, productId: String, months: Int, label: String)? {
+        plans.first { $0.plan == selectedPlan } ?? plans.last
+    }
+    private var selectedProduct: Product? { selectedEntry.flatMap { products[$0.productId] } }
+    private var priceLabel: String { selectedProduct?.displayPrice ?? "" }
     private var billingInfo: String {
-        guard let p = selectedPlanInfo else { return "" }
-        let label = (p["label"] as? String ?? "").lowercased()
-        return "\(priceLabel) one-time payment. Premium for \(label). No auto-renewal."
+        guard let e = selectedEntry, selectedProduct != nil else { return "" }
+        let every = e.months == 12 ? "year" : (e.months == 1 ? "month" : "\(e.months) months")
+        return "\(priceLabel) every \(every). Renews automatically until you cancel. Cancel anytime in Settings › Apple ID › Subscriptions, at least 24 hours before the renewal date."
     }
 
     private var themeColor: Color {
@@ -116,7 +118,7 @@ struct PayView: View {
                                 .padding(.top, 12)
                         }
 
-                        if !isPremiumUnlocked, let plans = plans, !plans.isEmpty {
+                        if !isPremiumUnlocked, !plans.isEmpty {
                             Text("Choose your plan")
                                 .font(.custom("Inter18pt-Medium", size: 16))
                                 .fontWeight(.bold)
@@ -127,10 +129,12 @@ struct PayView: View {
 
                             // Swipe pager: one big premium card per plan
                             TabView(selection: $selectedPlan) {
-                                ForEach(plans.indices, id: \.self) { i in
-                                    planCard(plans[i])
-                                        .padding(.horizontal, 20)
-                                        .tag(plans[i]["id"] as? String ?? "")
+                                ForEach(plans, id: \.plan) { e in
+                                    if let p = products[e.productId] {
+                                        planCard(e, p)
+                                            .padding(.horizontal, 20)
+                                            .tag(e.plan)
+                                    }
                                 }
                             }
                             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -138,12 +142,12 @@ struct PayView: View {
                             .padding(.top, 12)
 
                             HStack(spacing: 6) {
-                                ForEach(plans.indices, id: \.self) { i in
-                                    let on = (plans[i]["id"] as? String) == (selectedPlanInfo?["id"] as? String)
+                                ForEach(plans, id: \.plan) { e in
+                                    let on = e.plan == selectedEntry?.plan
                                     Capsule()
                                         .fill(on ? themeColor : Color(hex: "#9EA6B9").opacity(0.35))
                                         .frame(width: on ? 22 : 8, height: 8)
-                                        .onTapGesture { withAnimation { selectedPlan = plans[i]["id"] as? String ?? selectedPlan } }
+                                        .onTapGesture { withAnimation { selectedPlan = e.plan } }
                                 }
                             }
                             .animation(.easeInOut(duration: 0.2), value: selectedPlan)
@@ -155,6 +159,15 @@ struct PayView: View {
 
                 // Bottom action area: always visible
                 VStack(spacing: 0) {
+                    if let info = infoMessage {
+                        Text(info)
+                            .font(.custom("Inter18pt-Medium", size: 13))
+                            .foregroundColor(.green)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 6)
+                    }
+
                     if let err = paymentErrorMessage {
                         Text(err)
                             .font(.custom("Inter18pt-Medium", size: 13))
@@ -187,7 +200,12 @@ struct PayView: View {
                         .background(Color.green.opacity(0.12))
                         .cornerRadius(14)
                         .padding(.horizontal, 20)
-                        .padding(.bottom, 24)
+
+                        Button("Manage subscription") { StoreManager.shared.showManageSubscriptions() }
+                            .font(.custom("Inter18pt-Medium", size: 13))
+                            .foregroundColor(themeColor)
+                            .padding(.top, 12)
+                            .padding(.bottom, 24)
                     } else {
                         Button(action: {
                             guard !isPaymentLoading else { return }
@@ -199,12 +217,12 @@ struct PayView: View {
                                     HStack(spacing: 8) {
                                         ProgressView()
                                             .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                                        Text("Setting up…")
+                                        Text("Please wait…")
                                             .font(.custom("Inter18pt-Medium", size: 15))
                                             .foregroundColor(.white)
                                     }
                                 } else {
-                                    Text(selectedPlanInfo == nil ? (plansFailed ? "Try again" : "Loading plans…")
+                                    Text(selectedProduct == nil ? (productsFailed ? "Try again" : "Loading plans…")
                                          : (isExpired ? "Renew \(priceLabel)" : "Subscribe \(priceLabel)"))
                                         .font(.custom("Inter18pt-Medium", size: 16))
                                         .fontWeight(.semibold)
@@ -237,7 +255,13 @@ struct PayView: View {
                         .font(.custom("Inter18pt-Medium", size: 11))
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.top, 10)
-                        .padding(.bottom, 20)
+
+                        Button("Restore purchases") { restorePurchases() }
+                            .font(.custom("Inter18pt-Medium", size: 12))
+                            .foregroundColor(themeColor)
+                            .disabled(isPaymentLoading)
+                            .padding(.top, 8)
+                            .padding(.bottom, 20)
                     }
                 }
                 .padding(.top, 8)
@@ -247,43 +271,12 @@ struct PayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .background(NavigationGestureEnabler())
-        // Native Cashfree payment sheet
-        .fullScreenCover(isPresented: $showNativePayment) {
-            CashfreePaymentScreen(
-                sessionId: pendingSessionId,
-                orderId: pendingOrderId,
-                totalAmount: selectedPlanInfo?["amount"] as? Double ?? 0,
-                currencySymbol: ""
-            ) { success in
-                if success {
-                    let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-                    isPaymentLoading = true
-                    ApiService.shared.verifyPaymentAndSavePremium(uid: uid, orderId: pendingOrderId) { verified, expiryTimestamp in
-                        DispatchQueue.main.async {
-                            isPaymentLoading = false
-                            if verified {
-                                let expiry = expiryTimestamp
-                                UserDefaults.standard.set(expiry, forKey: "premiumExpiryTimestamp")
-                                UserDefaults.standard.set(true, forKey: "premiumUnlocked")
-                                UserDefaults.standard.set(pendingOrderId, forKey: "cashfreeOrderId")
-                                NotificationCenter.default.post(name: NSNotification.Name("PremiumUnlocked"), object: nil)
-                                checkPremiumStatus()
-                            } else {
-                                paymentErrorMessage = "Payment not confirmed by server. Please contact support."
-                            }
-                        }
-                    }
-                } else {
-                    paymentErrorMessage = "Payment not confirmed. Please try again or contact support."
-                }
-            }
-        }
         .onAppear {
             themeColorHex = Constant.themeColor
             mainvectorTintColor = getMainvectorTintColor(for: Constant.themeColor)
             checkPremiumStatus()       // immediate local display
             syncPremiumFromServer()    // update from server (works across devices)
-            loadPlans()
+            loadProducts()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ThemeColorUpdated"))) { _ in
             themeColorHex = Constant.themeColor
@@ -337,49 +330,54 @@ struct PayView: View {
     // MARK: - Payment flow
 
     private func startPayment() {
-        let uid   = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
         guard !uid.isEmpty else { paymentErrorMessage = "Not logged in."; return }
-
+        guard let product = selectedProduct else { loadProducts(); return }
+        infoMessage = nil
         isPaymentLoading = true
-
-        let onResult: (Bool, String, String) -> Void = { success, sessionId, orderId in
-            DispatchQueue.main.async {
-                self.isPaymentLoading = false
-                guard success, !sessionId.isEmpty else {
-                    self.paymentErrorMessage = "Could not start payment. Please try again."
-                    return
+        Task { @MainActor in
+            defer { isPaymentLoading = false }
+            switch await StoreManager.shared.purchase(product) {
+            case .success(let tx, let signed):
+                let r = await StoreManager.shared.verifyPremium(transaction: tx, signed: signed)
+                if r.ok {
+                    checkPremiumStatus()
+                } else {
+                    // Not finished: StoreKit gives it again at the next launch and it is retried.
+                    paymentErrorMessage = r.message.isEmpty ? "Payment received, but the server could not confirm it yet. It will be applied automatically." : r.message
                 }
-                self.pendingOrderId   = orderId
-                self.pendingSessionId = sessionId
-                self.showNativePayment = true
+            case .pending:
+                infoMessage = "Purchase is waiting for approval. Premium unlocks as soon as it is approved."
+            case .cancelled:
+                break
+            case .failed(let msg):
+                paymentErrorMessage = msg
             }
-        }
-
-        guard let plan = selectedPlanInfo?["id"] as? String else {
-            isPaymentLoading = false
-            loadPlans()
-            return
-        }
-        ApiService.shared.createPremiumOrder(uid: uid, plan: plan) { ok, sessionId, orderId, cfEnv in
-            CashfreePaymentService.shared.useProduction = cfEnv.uppercased() == "PRODUCTION"
-            onResult(ok, sessionId, orderId)
         }
     }
 
-    private func loadPlans() {
-        let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        guard !uid.isEmpty else { return }
-        plansFailed = false
-        ApiService.shared.getPremiumPlans(uid: uid) { json in
-            DispatchQueue.main.async {
-                if let list = json?["plans"] as? [[String: Any]] {
-                    plans = list
-                    paymentErrorMessage = nil
-                } else {
-                    plans = []
-                    plansFailed = true
-                    paymentErrorMessage = "Could not load plans. Tap the button to try again."
-                }
+    private func restorePurchases() {
+        paymentErrorMessage = nil
+        infoMessage = nil
+        isPaymentLoading = true
+        Task { @MainActor in
+            let msg = await StoreManager.shared.restore()
+            isPaymentLoading = false
+            checkPremiumStatus()
+            if !msg.isEmpty { infoMessage = msg }
+        }
+    }
+
+    private func loadProducts() {
+        productsFailed = false
+        Task { @MainActor in
+            let loaded = await StoreManager.shared.loadProducts(IAPProducts.premiumIds)
+            products = loaded
+            if loaded.isEmpty {
+                productsFailed = true
+                paymentErrorMessage = StoreManager.shared.loadErrorMessage()
+            } else {
+                paymentErrorMessage = nil
             }
         }
     }
@@ -438,18 +436,22 @@ struct PayView: View {
         }
     }
 
-    /// One big premium card: theme gradient, price, per-month price, savings badge.
+    /// One big premium card: theme gradient, App Store price, per-month price, savings badge.
     @ViewBuilder
-    private func planCard(_ p: [String: Any]) -> some View {
-        let id = p["id"] as? String ?? ""
-        let save = p["save"] as? String ?? ""
-        let perMonth = p["per_month"] as? String ?? ""
-        let badge = id == "y1" ? "BEST VALUE" : save.uppercased()
-        let sub = perMonth.isEmpty ? "Billed once for 1 month"
-            : (id == "y1" && !save.isEmpty ? "\(perMonth)  ·  \(save)" : perMonth)
+    private func planCard(_ e: (plan: String, productId: String, months: Int, label: String), _ p: Product) -> some View {
+        let perMonth = e.months > 1 ? "\(StoreManager.pricePer(p, units: e.months))/month" : ""
+        let save: String = {
+            guard e.months > 1, let m1 = products["premium_m1"], m1.price > 0 else { return "" }
+            let ratio = (p.price / Decimal(e.months)) / m1.price
+            let pct = Int((1 - NSDecimalNumber(decimal: ratio).doubleValue) * 100)
+            return pct > 0 ? "Save \(pct)%" : ""
+        }()
+        let badge = e.plan == "y1" ? "BEST VALUE" : save.uppercased()
+        let sub = perMonth.isEmpty ? "Renews every month"
+            : (e.plan == "y1" && !save.isEmpty ? "\(perMonth)  ·  \(save)" : perMonth)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text((p["label"] as? String ?? "").uppercased())
+                Text(e.label.uppercased())
                     .font(.custom("Inter18pt-Medium", size: 13))
                     .fontWeight(.bold)
                     .kerning(1)
@@ -466,7 +468,7 @@ struct PayView: View {
                         .background(Capsule().fill(Color.white))
                 }
             }
-            Text(p["price"] as? String ?? "")
+            Text(p.displayPrice)
                 .font(.custom("Inter18pt-Medium", size: 38))
                 .fontWeight(.bold)
                 .foregroundColor(.white)

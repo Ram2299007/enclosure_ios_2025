@@ -1,6 +1,7 @@
 import SwiftUI
 import Photos
 import SafariServices
+import StoreKit
 
 extension Notification.Name {
     static let adPosted = Notification.Name("com.enclosure.adPosted")
@@ -398,8 +399,10 @@ struct PostAdvertiseView: View {
     @State private var title = ""
     @State private var description = ""
     @State private var link = ""
-    @State private var budget = ""
-    @State private var duration = ""
+    // Ad pack (App Store consumable): daily tier 1...4 × days
+    @State private var selectedTier = 2
+    @State private var selectedDays = 7
+    @State private var adProducts: [String: Product] = [:]
 
     // Sheet toggles
     @State private var showCountryPicker = false
@@ -412,10 +415,6 @@ struct PostAdvertiseView: View {
     @State private var errorMessage: String? = nil
     @State private var showSuccess = false
 
-    // Payment
-    @State private var showPayment = false
-    @State private var cashfreeSessionId = ""
-    @State private var cashfreeOrderId = ""
     @State private var pendingImages: [UIImage] = []
 
     // MARK: - Computed helpers
@@ -424,65 +423,15 @@ struct PostAdvertiseView: View {
     private var tiers: [Int] { kCurrencyTiers[currencySymbol] ?? [3, 6, 12, 25] }
     private var statesForCountry: [String] { kCountryStates[selectedCountry] ?? [] }
 
-    private var currencyCode: String {
-        switch currencySymbol {
-        case "₹": return "INR"
-        case "$": return "USD"
-        case "£": return "GBP"
-        case "€": return "EUR"
-        case "A$": return "AUD"
-        case "C$": return "CAD"
-        case "¥": return "JPY"
-        case "₩": return "KRW"
-        case "R$": return "BRL"
-        case "₺": return "TRY"
-        case "₽": return "RUB"
-        case "د.إ": return "AED"
-        case "﷼": return "SAR"
-        case "₨": return "PKR"
-        case "৳": return "BDT"
-        case "RM": return "MYR"
-        case "₱": return "PHP"
-        case "฿": return "THB"
-        case "R": return "ZAR"
-        case "₦": return "NGN"
-        case "Rp": return "IDR"
-        case "₫": return "VND"
-        case "₴": return "UAH"
-        case "MX$": return "MXN"
-        case "AR$": return "ARS"
-        case "NZ$": return "NZD"
-        case "CHF": return "CHF"
-        case "zł": return "PLN"
-        case "kr": return "NOK"
-        case "₪": return "ILS"
-        case "JD": return "JOD"
-        case "රු": return "LKR"
-        case "KSh": return "KES"
-        case "Br": return "ETB"
-        case "USh": return "UGX"
-        case "TSh": return "TZS"
-        case "GH₵": return "GHS"
-        case "MAD": return "MAD"
-        case "DA": return "DZD"
-        case "Af": return "AFN"
-        case "L": return "ALL"
-        case "COP": return "COP"
-        case "IQD": return "IQD"
-        case "E£": return "EGP"
-        default: return "USD"
-        }
-    }
+    /// Estimated daily reach of each tier (same in every country).
+    private static let tierReach = [500, 1000, 2000, 4000]
+    private static let tierNames = ["Basic", "Standard", "Plus", "Max"]
 
-    private var totalAmount: Double {
-        let b = Double(budget) ?? 0
-        let d = Double(duration) ?? 0
-        return b * d
-    }
-
-    private var totalAmountDisplay: String {
-        "\(currencySymbol)\(String(format: "%.2f", totalAmount))"
-    }
+    private var selectedProductId: String { IAPProducts.adProductId(tier: selectedTier, days: selectedDays) }
+    private var selectedAdProduct: Product? { adProducts[selectedProductId] }
+    /// Daily rate of the chosen tier in the target country's currency (kept with the ad as its budget).
+    private var budget: String { String(tiers[min(max(selectedTier, 1), tiers.count) - 1]) }
+    private var duration: String { String(selectedDays) }
 
     private var statesLabel: String {
         selectedStates.isEmpty ? "Select State(s)" : selectedStates.sorted().joined(separator: ", ")
@@ -500,7 +449,7 @@ struct PostAdvertiseView: View {
         !selectedCountry.isEmpty &&
         selectedCategory != "Select Category" &&
         !title.isEmpty && !description.isEmpty &&
-        !budget.isEmpty && !duration.isEmpty &&
+        selectedAdProduct != nil &&
         !isFlagged && !isPosting
     }
 
@@ -565,18 +514,14 @@ struct PostAdvertiseView: View {
                         .padding(.top, 6)
                         .padding(.bottom, 16)
 
-                    // ── Daily Budget ──
+                    // ── Daily Budget (tier) ──
                     fieldLabel("Daily Budget")
-                    budgetRow
+                    tierPicker
                         .padding(.bottom, 18)
 
                     // ── Ad Duration ──
                     fieldLabel("Ad Duration")
-                    durationRow
-                        .padding(.bottom, 18)
-
-                    // ── Budget / Reach Table ──
-                    reachTable
+                    daysPicker
                         .padding(.bottom, 18)
 
                     // ── 18+ Warning Banner ──
@@ -586,7 +531,7 @@ struct PostAdvertiseView: View {
                     }
 
                     // ── Total Payment Summary ──
-                    if totalAmount > 0 {
+                    if selectedAdProduct != nil {
                         totalSummaryCard
                             .padding(.bottom, 18)
                     }
@@ -620,7 +565,10 @@ struct PostAdvertiseView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { autoSelectCountry() }
+        .onAppear {
+            autoSelectCountry()
+            Task { @MainActor in adProducts = await StoreManager.shared.loadProducts(IAPProducts.adIds) }
+        }
         .sheet(isPresented: $showCountryPicker) {
             AdSearchPickerSheet(
                 title: "Select Country",
@@ -652,21 +600,11 @@ struct PostAdvertiseView: View {
                 selectedMultiple: .constant([])
             )
         }
-        .fullScreenCover(isPresented: $showPayment) {
-            CashfreePaymentScreen(
-                sessionId: cashfreeSessionId,
-                orderId: cashfreeOrderId,
-                totalAmount: totalAmount,
-                currencySymbol: currencySymbol
-            ) { success in
-                handlePaymentResult(success)
-            }
-        }
         .fullScreenCover(isPresented: $showMediaPicker) {
             AdMediaPickerSheet(adTitle: title, adDescription: description, adLink: link) { images in
-                // Step 2: media picked & previewed — now initiate payment
+                // Step 2: media picked & previewed — now pay through the App Store
                 pendingImages = images
-                initiateCashfreePayment()
+                startAdPurchase()
             }
         }
         .alert("Ad Posted!", isPresented: $showSuccess) {
@@ -775,84 +713,62 @@ struct PostAdvertiseView: View {
         .padding(.horizontal, 16)
     }
 
-    private var budgetRow: some View {
-        HStack(spacing: 6) {
-            Text(currencySymbol)
-                .font(.custom("Inter18pt-SemiBold", size: 16))
-                .foregroundColor(.white)
-            TextField("", text: $budget,
-                      prompt: Text("Enter amount").foregroundColor(Color(hex: "#6E6E73")))
-                .font(.custom("Inter18pt-Regular", size: 15))
-                .foregroundColor(.white)
-                .tint(.white)
-                .keyboardType(.decimalPad)
-            Text("/ day")
-                .font(.custom("Inter18pt-Regular", size: 13))
-                .foregroundColor(Color(hex: "#6E6E73"))
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 52)
-        .background(Color(hex: "#1C1C1E"))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, 16)
-    }
-
-    private var durationRow: some View {
-        HStack(spacing: 6) {
-            TextField("", text: $duration,
-                      prompt: Text("Number of days").foregroundColor(Color(hex: "#6E6E73")))
-                .font(.custom("Inter18pt-Regular", size: 15))
-                .foregroundColor(.white)
-                .tint(.white)
-                .keyboardType(.numberPad)
-            Text("days")
-                .font(.custom("Inter18pt-Regular", size: 13))
-                .foregroundColor(Color(hex: "#6E6E73"))
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 52)
-        .background(Color(hex: "#1C1C1E"))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, 16)
-    }
-
-    private var reachTable: some View {
+    /// The 4 daily tiers: estimated reach and the App Store price per day for the chosen days.
+    private var tierPicker: some View {
         VStack(spacing: 0) {
-            // Header
-            HStack {
-                Text("Budget")
-                    .font(.custom("Inter18pt-Bold", size: 12))
-                    .foregroundColor(Color(hex: "#6E6E73"))
-                Spacer()
-                Text("Estimated Reach")
-                    .font(.custom("Inter18pt-Bold", size: 12))
-                    .foregroundColor(Color(hex: "#6E6E73"))
-            }
-            .padding(.bottom, 8)
-
-            Divider().background(Color(hex: "#3A3A3C"))
-
-            ForEach(Array(tiers.enumerated()), id: \.offset) { idx, tier in
-                HStack {
-                    Text("\(currencySymbol)\(formatNumber(tier))/day")
-                        .font(.custom("Inter18pt-SemiBold", size: 13))
-                        .foregroundColor(.white)
-                    Spacer()
-                    Text("\(formatNumber(tier * 2)) people")
-                        .font(.custom("Inter18pt-Regular", size: 13))
-                        .foregroundColor(Color(hex: "#A0A0A5"))
+            ForEach(IAPProducts.adTiers, id: \.self) { tier in
+                let on = tier == selectedTier
+                let product = adProducts[IAPProducts.adProductId(tier: tier, days: selectedDays)]
+                Button { selectedTier = tier } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                            .font(.system(size: 18))
+                            .foregroundColor(on ? Color(hex: Constant.themeColor) : Color(hex: "#6E6E73"))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Self.tierNames[tier - 1])
+                                .font(.custom("Inter18pt-SemiBold", size: 14))
+                                .foregroundColor(.white)
+                            Text("~\(formatNumber(Self.tierReach[tier - 1])) people/day")
+                                .font(.custom("Inter18pt-Regular", size: 12))
+                                .foregroundColor(Color(hex: "#A0A0A5"))
+                        }
+                        Spacer()
+                        Text(product.map { "\(StoreManager.pricePer($0, units: selectedDays))/day" } ?? "…")
+                            .font(.custom("Inter18pt-SemiBold", size: 13))
+                            .foregroundColor(.white)
+                    }
+                    .frame(height: 52)
+                    .contentShape(Rectangle())
                 }
-                .frame(height: 38)
-
-                if idx < tiers.count - 1 {
+                .buttonStyle(.plain)
+                if tier < IAPProducts.adTiers.count {
                     Divider().background(Color(hex: "#2A2A2E"))
                 }
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 4)
         .background(Color(hex: "#1C1C1E"))
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 16)
+    }
+
+    private var daysPicker: some View {
+        HStack(spacing: 8) {
+            ForEach(IAPProducts.adDays, id: \.self) { d in
+                let on = d == selectedDays
+                Button { selectedDays = d } label: {
+                    Text(d == 1 ? "1 day" : "\(d) days")
+                        .font(.custom(on ? "Inter18pt-SemiBold" : "Inter18pt-Regular", size: 13))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(on ? Color(hex: Constant.themeColor) : Color(hex: "#1C1C1E"))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+            }
+        }
         .padding(.horizontal, 16)
     }
 
@@ -885,13 +801,13 @@ struct PostAdvertiseView: View {
                     Text("Total Payment")
                         .font(.custom("Inter18pt-Regular", size: 12))
                         .foregroundColor(Color(hex: "#6E6E73"))
-                    Text(totalAmountDisplay)
+                    Text(selectedAdProduct?.displayPrice ?? "")
                         .font(.custom("Inter18pt-Bold", size: 22))
                         .foregroundColor(.white)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text("\(budget.isEmpty ? "-" : budget) × \(duration.isEmpty ? "-" : duration) days")
+                    Text("\(Self.tierNames[selectedTier - 1]) × \(selectedDays) day\(selectedDays == 1 ? "" : "s")")
                         .font(.custom("Inter18pt-Regular", size: 12))
                         .foregroundColor(Color(hex: "#6E6E73"))
                     HStack(spacing: 4) {
@@ -913,11 +829,11 @@ struct PostAdvertiseView: View {
                 Image(systemName: "creditcard.fill")
                     .font(.system(size: 12))
                     .foregroundColor(Color(hex: "#6E6E73"))
-                Text("UPI · Cards · Net Banking · Wallets")
+                Text("Paid with your Apple ID")
                     .font(.custom("Inter18pt-Regular", size: 12))
                     .foregroundColor(Color(hex: "#6E6E73"))
                 Spacer()
-                Text("Cashfree")
+                Text("App Store")
                     .font(.custom("Inter18pt-Bold", size: 11))
                     .foregroundColor(Color(hex: "#6E6E73"))
             }
@@ -943,7 +859,7 @@ struct PostAdvertiseView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "creditcard.fill")
                             .font(.system(size: 14))
-                        Text(totalAmount > 0 ? "Pay \(totalAmountDisplay) & Post" : "Pay & Post")
+                        Text(selectedAdProduct.map { "Pay \($0.displayPrice) & Post" } ?? "Pay & Post")
                             .font(.custom("Inter18pt-SemiBold", size: 16))
                     }
                     .foregroundColor(.white)
@@ -991,16 +907,7 @@ struct PostAdvertiseView: View {
         guard selectedCategory != "Select Category" else { errorMessage = "Please select a category."; return }
         guard !title.isEmpty else { errorMessage = "Title is required."; return }
         guard !description.isEmpty else { errorMessage = "Description is required."; return }
-        guard !budget.isEmpty else { errorMessage = "Daily budget is required."; return }
-        guard !duration.isEmpty else { errorMessage = "Ad duration is required."; return }
-
-        if let budgetVal = Double(budget) {
-            let minBudget = Double(tiers.first ?? 1)
-            if budgetVal < minBudget {
-                errorMessage = "Minimum budget is \(currencySymbol)\(tiers.first ?? 1)"
-                return
-            }
-        }
+        guard selectedAdProduct != nil else { errorMessage = "Prices are still loading. Please try again."; return }
 
         let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
         guard !uid.isEmpty else { errorMessage = "Not logged in."; return }
@@ -1010,63 +917,33 @@ struct PostAdvertiseView: View {
         showMediaPicker = true
     }
 
-    private func initiateCashfreePayment() {
-        let uid   = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let phone = UserDefaults.standard.string(forKey: Constant.PHONE_NUMBERKEY) ?? ""
-        let email = ""  // PHP backend uses uid@enclosure.app as fallback for IPG
+    /// Pays for the chosen pack through the App Store (or reuses a pack paid earlier whose ad
+    /// was not posted), then posts the ad with that purchase.
+    private func startAdPurchase() {
+        guard let product = selectedAdProduct else { errorMessage = "Prices are still loading. Please try again."; return }
         isPosting = true
-
-        let onResult = { (success: Bool, sessionId: String, orderId: String) in
-            DispatchQueue.main.async {
-                self.isPosting = false
-                if success && !sessionId.isEmpty {
-                    self.cashfreeSessionId = sessionId
-                    self.cashfreeOrderId   = orderId
-                    self.showPayment       = true
-                } else {
-                    self.errorMessage = "Payment setup failed. Please try again."
-                }
+        errorMessage = nil
+        Task { @MainActor in
+            if let (tx, signed) = await StoreManager.shared.unusedAdPurchase(productId: product.id) {
+                actuallyPost(images: pendingImages, transaction: tx, signed: signed)
+                return
             }
-        }
-
-        print("💰 [payment] uid=\(uid) phone=\(phone) amount=\(totalAmount) currency=\(currencyCode) country=\(selectedCountry)")
-        if currencyCode == "INR" {
-            // India — domestic Cashfree gateway
-            ApiService.shared.createCashfreeOrder(
-                uid: uid, amount: totalAmount,
-                currency: currencyCode, customerPhone: phone,
-                completion: onResult
-            )
-        } else {
-            // International — Cashfree IPG
-            ApiService.shared.createCashfreeIPGOrder(
-                uid: uid, amount: totalAmount,
-                currency: currencyCode, customerPhone: phone,
-                customerEmail: email,
-                completion: onResult
-            )
+            switch await StoreManager.shared.purchase(product) {
+            case .success(let tx, let signed):
+                actuallyPost(images: pendingImages, transaction: tx, signed: signed)
+            case .pending:
+                isPosting = false
+                errorMessage = "Purchase is waiting for approval. Tap Pay & Post again once it is approved; you will not be charged twice."
+            case .cancelled:
+                isPosting = false
+            case .failed(let msg):
+                isPosting = false
+                errorMessage = msg
+            }
         }
     }
 
-    private func handlePaymentResult(_ success: Bool) {
-        if success {
-            isPosting = true
-            ApiService.shared.verifyCashfreePayment(orderId: cashfreeOrderId) { verified in
-                DispatchQueue.main.async {
-                    if verified {
-                        actuallyPost(images: pendingImages)
-                    } else {
-                        isPosting = false
-                        errorMessage = "Payment not confirmed by server. Please contact support."
-                    }
-                }
-            }
-        } else {
-            errorMessage = "Payment failed or cancelled. Please try again."
-        }
-    }
-
-    private func actuallyPost(images: [UIImage]) {
+    private func actuallyPost(images: [UIImage], transaction: StoreKit.Transaction, signed: String) {
         let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
         isPosting = true
         errorMessage = nil
@@ -1078,14 +955,20 @@ struct PostAdvertiseView: View {
             uid: uid, country: selectedCountry, category: selectedCategory,
             title: title, description: description, link: link,
             budget: budget, duration: duration, states: states,
-            orderId: cashfreeOrderId, mediaData: mediaData
+            iapPlatform: "ios", iapProductId: transaction.productID, iapToken: signed,
+            mediaData: mediaData
         ) { success, message in
             DispatchQueue.main.async {
                 isPosting = false
                 if success {
+                    // The pack is used now; until here it stays open so a failed post can be
+                    // retried with the same payment.
+                    Task { await transaction.finish() }
                     showSuccess = true
                     NotificationCenter.default.post(name: .adPosted, object: nil)
-                } else { errorMessage = message }
+                } else {
+                    errorMessage = message + "\nYour payment is saved: tap Pay & Post again to retry without paying again."
+                }
             }
         }
     }

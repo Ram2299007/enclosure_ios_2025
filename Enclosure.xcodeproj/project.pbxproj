@@ -131,11 +131,15 @@
 		};
 		C22079802D84819C006AA986 /* EnclosureTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
 			path = EnclosureTests;
 			sourceTree = "<group>";
 		};
 		C220798A2D84819C006AA986 /* EnclosureUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
 			path = EnclosureUITests;
 			sourceTree = "<group>";
 		};
@@ -295,7 +299,6 @@
 			buildConfigurationList = C22079912D84819C006AA986 /* Build configuration list for PBXNativeTarget "Enclosure" */;
 			buildPhases = (
 				D118A3AD15A97126A4902775 /* [CP] Check Pods Manifest.lock */,
-				E3F1A2B4C5D607819E2F3A4B /* [CP] Copy XCFrameworks */,
 				C22079642D848199006AA986 /* Sources */,
 				C22079652D848199006AA986 /* Frameworks */,
 				C22079662D848199006AA986 /* Resources */,
@@ -529,13 +532,9 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Enclosure/Pods-Enclosure-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Enclosure/Pods-Enclosure-frameworks-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -562,35 +561,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
-			showEnvVarsInLog = 0;
-		};
-		E3F1A2B4C5D607819E2F3A4B /* [CP] Copy XCFrameworks */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-				"${PODS_ROOT}/Target Support Files/CFNetworkSDK/CFNetworkSDK-xcframeworks-input-files.xcfilelist",
-				"${PODS_ROOT}/Target Support Files/CashfreeAnalyticsSDK/CashfreeAnalyticsSDK-xcframeworks-input-files.xcfilelist",
-				"${PODS_ROOT}/Target Support Files/CashfreePG/CashfreePG-xcframeworks-input-files.xcfilelist",
-				"${PODS_ROOT}/Target Support Files/CashfreePGCoreSDK/CashfreePGCoreSDK-xcframeworks-input-files.xcfilelist",
-				"${PODS_ROOT}/Target Support Files/CashfreePGUISDK/CashfreePGUISDK-xcframeworks-input-files.xcfilelist",
-			);
-			inputPaths = (
-			);
-			name = "[CP] Copy XCFrameworks";
-			outputFileListPaths = (
-				"${PODS_ROOT}/Target Support Files/CFNetworkSDK/CFNetworkSDK-xcframeworks-output-files.xcfilelist",
-				"${PODS_ROOT}/Target Support Files/CashfreeAnalyticsSDK/CashfreeAnalyticsSDK-xcframeworks-output-files.xcfilelist",
-				"${PODS_ROOT}/Target Support Files/CashfreePG/CashfreePG-xcframeworks-output-files.xcfilelist",
-				"${PODS_ROOT}/Target Support Files/CashfreePGCoreSDK/CashfreePGCoreSDK-xcframeworks-output-files.xcfilelist",
-				"${PODS_ROOT}/Target Support Files/CashfreePGUISDK/CashfreePGUISDK-xcframeworks-output-files.xcfilelist",
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "\"${PODS_ROOT}/Target Support Files/CFNetworkSDK/CFNetworkSDK-xcframeworks.sh\"\n\"${PODS_ROOT}/Target Support Files/CashfreeAnalyticsSDK/CashfreeAnalyticsSDK-xcframeworks.sh\"\n\"${PODS_ROOT}/Target Support Files/CashfreePG/CashfreePG-xcframeworks.sh\"\n\"${PODS_ROOT}/Target Support Files/CashfreePGCoreSDK/CashfreePGCoreSDK-xcframeworks.sh\"\n\"${PODS_ROOT}/Target Support Files/CashfreePGUISDK/CashfreePGUISDK-xcframeworks.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -1237,20 +1207,20 @@
 				minimumVersion = 11.0.0;
 			};
 		};
-		D19E00032F80000000A1B2C3 /* XCRemoteSwiftPackageReference "client-sdk-swift" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/livekit/client-sdk-swift";
-			requirement = {
-				kind = exactVersion;
-				version = 2.19.0;
-			};
-		};
 		C2CC67FD2F064961004ABBF9 /* XCRemoteSwiftPackageReference "lottie-ios" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/airbnb/lottie-ios.git";
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 4.5.2;
+			};
+		};
+		D19E00032F80000000A1B2C3 /* XCRemoteSwiftPackageReference "client-sdk-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/livekit/client-sdk-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 2.19.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -1301,15 +1271,15 @@
 			package = C261E29F2D95334700E1CFE9 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseCrashlytics;
 		};
-		D19E00022F80000000A1B2C3 /* LiveKit */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = D19E00032F80000000A1B2C3 /* XCRemoteSwiftPackageReference "client-sdk-swift" */;
-			productName = LiveKit;
-		};
 		C2CC67FE2F064961004ABBF9 /* Lottie */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = C2CC67FD2F064961004ABBF9 /* XCRemoteSwiftPackageReference "lottie-ios" */;
 			productName = Lottie;
+		};
+		D19E00022F80000000A1B2C3 /* LiveKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D19E00032F80000000A1B2C3 /* XCRemoteSwiftPackageReference "client-sdk-swift" */;
+			productName = LiveKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
