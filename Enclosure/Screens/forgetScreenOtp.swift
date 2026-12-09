@@ -475,12 +475,10 @@ struct forgetScreenOtp: View {
         let pasteboard = UIPasteboard.general
         guard let clipboardText = pasteboard.string else { return }
 
-        let digits = clipboardText.filter { $0.isNumber }
-
-        if digits.count >= 6 {
+        // only a copied code (one group of exactly 6 digits), never a phone number
+        if let otpString = whatsTheCode.otpCode(in: clipboardText) {
             let allFieldsEmpty = otp.allSatisfy { $0.isEmpty }
             if allFieldsEmpty {
-                let otpString = String(digits.prefix(6))
                 for i in 0..<min(6, otp.count) {
                     otp[i] = String(otpString[otpString.index(otpString.startIndex, offsetBy: i)])
                 }
