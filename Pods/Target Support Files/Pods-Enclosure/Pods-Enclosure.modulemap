@@ -1,0 +1,6 @@
+module Pods_Enclosure {
+  umbrella header "Pods-Enclosure-umbrella.h"
+
+  export *
+  module * { export * }
+}

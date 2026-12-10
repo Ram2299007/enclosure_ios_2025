@@ -14,8 +14,7 @@ xcuserdata/
 *.perspectivev3
 !default.perspectivev3
 
-# CocoaPods
-Pods/
+# CocoaPods: Pods/ is committed on purpose, Xcode Cloud needs it
 
 # Swift Package Manager
 .build/
