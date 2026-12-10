@@ -135,7 +135,7 @@ struct AccountView: View {
             Text(alertMessage)
         }
         .navigationDestination(isPresented: $navigateToChangeNumber) {
-            ChangeNumberView()
+            if SocialAuth.hasNumber { ChangeNumberView() } else { VerifyNumberPromptView(fromSettings: true) }
         }
     }
     

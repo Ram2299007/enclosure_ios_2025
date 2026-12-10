@@ -181,10 +181,9 @@ struct StoryBottomSheetView: View {
                                 Button { showPhotoPicker = true } label: {
                                     Label("Add Story", systemImage: "plus.circle")
                                 }
-                                // TODO: Promote Post — re-enable when ad feature is ready
-                                // Button { showPostAd = true } label: {
-                                //     Label("Promote Post", systemImage: "megaphone")
-                                // }
+                                Button { showPostAd = true } label: {
+                                    Label("Promote Post", systemImage: "megaphone")
+                                }
                             } label: {
                                 ZStack(alignment: .bottomTrailing) {
                                     profileImage(size: 50)
@@ -241,10 +240,9 @@ struct StoryBottomSheetView: View {
                                 Button { showPhotoPicker = true } label: {
                                     Label("Add Story", systemImage: "plus.circle")
                                 }
-                                // TODO: Promote Post — re-enable when ad feature is ready
-                                // Button { showPostAd = true } label: {
-                                //     Label("Promote Post", systemImage: "megaphone")
-                                // }
+                                Button { showPostAd = true } label: {
+                                    Label("Promote Post", systemImage: "megaphone")
+                                }
                             } label: {
                                 ZStack {
                                     CachedAsyncImage(url: myProfileFullURL) { image in
@@ -894,15 +892,11 @@ struct StoryBottomSheetView: View {
 
     private func fetchAds() {
         let uid      = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        let dialCode = UserDefaults.standard.string(forKey: Constant.country_Code) ?? "+1"
+        let dialCode = UserDefaults.standard.string(forKey: Constant.country_Code) ?? ""
         guard !uid.isEmpty else { print("📢 [fetchAds] uid empty, skipping"); return }
 
-        let dialMap: [String: String] = [
-            "+91": "India", "+1": "United States", "+44": "United Kingdom",
-            "+61": "Australia", "+971": "UAE", "+92": "Pakistan",
-            "+880": "Bangladesh", "+977": "Nepal"
-        ]
-        let country = dialMap[dialCode] ?? "India"
+        // Ads are fetched under the same country name they are posted with.
+        let country = adCountry(forDialCode: dialCode) ?? "Other"
 
         print("📢 [fetchAds] calling API uid=\(uid) dialCode=\(dialCode) country=\(country)")
 

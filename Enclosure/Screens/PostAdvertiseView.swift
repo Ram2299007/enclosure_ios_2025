@@ -49,6 +49,19 @@ private let kDialToCountry: [String: String] = [
     "+84":"Vietnam","+263":"Zimbabwe"
 ]
 
+/// Country name of a dial code, as stored with an ad; nil when it is not in the list.
+/// Used for posting and for fetching ads, so both always use the same name.
+func adCountry(forDialCode dialCode: String) -> String? {
+    var code = dialCode.trimmingCharacters(in: .whitespaces)
+    guard !code.isEmpty else { return nil }
+    if !code.hasPrefix("+") { code = "+" + code }
+    while code.count > 1 {   // longest match first (+1868 -> +1)
+        if let country = kDialToCountry[code] { return country }
+        code.removeLast()
+    }
+    return nil
+}
+
 private let kCountryCurrency: [String: String] = [
     "India":"₹","Nepal":"₹","Bhutan":"₹",
     "United States":"$","Zimbabwe":"$","El Salvador":"$",
@@ -887,17 +900,7 @@ struct PostAdvertiseView: View {
     private func autoSelectCountry() {
         let dialCode = UserDefaults.standard.string(forKey: Constant.country_Code) ?? ""
         guard !dialCode.isEmpty else { return }
-        if let country = kDialToCountry[dialCode] {
-            selectedCountry = country
-        } else {
-            // prefix match (e.g. "+1" shared codes)
-            for (code, country) in kDialToCountry {
-                if dialCode.hasPrefix(code) || code.hasPrefix(dialCode) {
-                    selectedCountry = country
-                    break
-                }
-            }
-        }
+        if let country = adCountry(forDialCode: dialCode) { selectedCountry = country }
     }
 
     // MARK: - Post action

@@ -289,6 +289,10 @@ struct whatsYourNumber: View {
     }
     
     private func handlePhoneIdCheckAndSend() {
+        if SocialAuth.isLinking {   // adding a number: no other session ends
+            performSendOtp()
+            return
+        }
         let fullNumber = selectedCountryCode + phoneNumber
         print("🟠 [whatsYourNumber] checkPhoneIdMatch start - mobile: \(fullNumber)")
         viewModel.checkPhoneIdMatch(mobileNo: fullNumber) { status in

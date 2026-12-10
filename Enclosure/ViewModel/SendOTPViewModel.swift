@@ -102,7 +102,8 @@ class SendOTPViewModel: ObservableObject {
 
     func sendOTP(mobileNo: String, cID: String,cCode:String) {
         isLoading = true
-        guard let url = URL(string: Constant.baseURL + "send_otp") else {
+        let linking = SocialAuth.isLinking   // adding a number to a Google/Apple account
+        guard let url = URL(string: Constant.baseURL + (linking ? "phone_link_start" : "send_otp")) else {
             isLoading = false
             return
         }
@@ -113,7 +114,8 @@ class SendOTPViewModel: ObservableObject {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
 
         let encodedMobileNo = mobileNo.replacingOccurrences(of: "+", with: "%2B")
-        let parameters = "mobile_no=\(encodedMobileNo)&c_id=\(cID)"
+        var parameters = "mobile_no=\(encodedMobileNo)&c_id=\(cID)"
+        if linking { parameters += "&uid=\(UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? "0")" }
         request.httpBody = parameters.data(using: .utf8)
 
         URLSession.shared.dataTask(with: request) { data, response, error in

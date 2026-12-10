@@ -16,6 +16,7 @@ struct ManageAccountView: View {
     // Navigation and loading states
     @State private var navigateToOTPVerify = false
     @State private var navigateToOTPVerifyDelete = false
+    @State private var confirmDelete = false
     @State private var isLoading = false
     @State private var otpVerificationData: (uid: String, phoneNumber: String, countryCode: String)?
     @State private var otpVerificationDeleteData: (uid: String, phoneNumber: String, countryCode: String)?
@@ -86,6 +87,24 @@ struct ManageAccountView: View {
             }
         }
         .overlay(isLoading ? LoadingOverlay() : nil)
+        .confirmationDialog("Your Enclosure account will be deleted. This can't be undone.", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete account", role: .destructive) { deleteWithoutOTP() }
+        }
+    }
+
+    private func deleteWithoutOTP() {
+        isLoading = true
+        let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? "0"
+        ApiService.shared.deleteMyAccount(uid: uid) { result in
+            DispatchQueue.main.async {
+                if case .success(let r) = result, r.errorCode == "200" {
+                    OTPVerifyDeleteView.clearUserDataAndRestart()
+                } else {
+                    isLoading = false
+                    showAlert(title: "Error", message: "Failed to delete account")
+                }
+            }
+        }
     }
 
     // MARK: - Change Number Section
@@ -224,7 +243,7 @@ struct ManageAccountView: View {
                         Text("Phone")
                             .font(.custom("Inter18pt-Regular", size: 12))
                             .foregroundColor(Color("TextColor").opacity(0.45))
-                        Text(currentCountryCode.isEmpty ? "Loading..." : "+\(currentCountryCode) \(currentPhoneNumber)")
+                        Text(currentPhoneNumber.isEmpty ? "Not added" : currentCountryCode.isEmpty ? "Loading..." : "+\(currentCountryCode) \(currentPhoneNumber)")
                             .font(.custom("Inter18pt-Medium", size: 15))
                             .foregroundColor(Color("TextColor"))
                     }
@@ -329,6 +348,12 @@ struct ManageAccountView: View {
             return
         }
         
+        // Google/Apple account without a number: no OTP possible, so confirm and delete.
+        if oldPhoneNumber.isEmpty {
+            confirmDelete = true
+            return
+        }
+
         // Show loading
         isLoading = true
         

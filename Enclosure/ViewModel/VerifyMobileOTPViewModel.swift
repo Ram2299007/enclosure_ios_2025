@@ -17,7 +17,8 @@ class VerifyMobileOTPViewModel: ObservableObject {
         self.errorMessage = nil
         self.isLoading = true
 
-        let urlString = Constant.baseURL + "verify_mobile_otp"
+        let linking = SocialAuth.isLinking   // adding a number to a Google/Apple account
+        let urlString = Constant.baseURL + (linking ? "phone_link_verify" : "verify_mobile_otp")
         guard let url = URL(string: urlString) else {
             print("🚫 Invalid URL: \(urlString)")
             return
@@ -193,6 +194,9 @@ class VerifyMobileOTPViewModel: ObservableObject {
                     if let dataArray = json?["data"] as? [[String: Any]],
                        let firstObject = dataArray.first {
                         let phone = firstObject["mobile_no"] as? String ?? ""
+                        // The number can belong to the person's older account: then the server answers with that uid.
+                        let uid = linking ? "\(firstObject["uid"] ?? uid)" : uid
+                        if linking { SocialAuth.isLinking = false }
                         let fcmToken = firstObject["f_token"] as? String ?? ""
                         let deviceTypeFromApi = firstObject["device_type"] as? String ?? "2"
                         // Signed token that proves this user to the realtime server (inbox).

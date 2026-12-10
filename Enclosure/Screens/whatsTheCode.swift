@@ -29,8 +29,10 @@ struct whatsTheCode: View {
             // print("🔄 [whatsTheCode] Fallback - UID: \(self.uid), Mobile: \(self.mobile_no)")
         }
 
-        UserDefaults.standard.set(self.mobile_no, forKey: Constant.PHONE_NUMBERKEY)
-        UserDefaults.standard.set(self.uid, forKey: Constant.UID_KEY)
+        if !SocialAuth.isLinking {   // signed in already: nothing changes until the code is right
+            UserDefaults.standard.set(self.mobile_no, forKey: Constant.PHONE_NUMBERKEY)
+            UserDefaults.standard.set(self.uid, forKey: Constant.UID_KEY)
+        }
         UserDefaults.standard.set(self.c_id, forKey: Constant.c_id)
         UserDefaults.standard.set(self.country_Code, forKey: Constant.country_Code)
     }

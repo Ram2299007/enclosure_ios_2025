@@ -370,7 +370,7 @@ struct OTPVerifyDeleteView: View {
                 switch result {
                 case .success(let response):
                     if response.errorCode == "200" {
-                        clearUserDataAndRestart()
+                        Self.clearUserDataAndRestart()
                     } else {
                         isLoading = false
                         showAlert(title: "Error", message: response.message ?? "Failed to delete account")
@@ -383,7 +383,7 @@ struct OTPVerifyDeleteView: View {
         }
     }
 
-    private func clearUserDataAndRestart() {
+    static func clearUserDataAndRestart() {
         // Clear all user data
         let defaults = UserDefaults.standard
         defaults.set("0", forKey: Constant.UID_KEY)

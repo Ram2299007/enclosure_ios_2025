@@ -72,6 +72,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                     ? AnyView(PostAdvertiseView())
                     : which == "number"   // `-openChatBackup number`: the login phone-number screen
                     ? AnyView(NavigationStack { whatsYourNumber() })
+                    : which == "login"   // `-openChatBackup login`: the sign-in screen
+                    ? AnyView(NavigationStack { OnboardingView() })
+                    : which == "verify"   // `-openChatBackup verify`: "Find your friends" after sign-in
+                    ? AnyView(NavigationStack { VerifyNumberPromptView(fromSettings: true) })
                     : AnyView(NavigationStack { ChatBackupView() })
                 let host = UIHostingController(rootView: view)
                 host.modalPresentationStyle = .fullScreen
