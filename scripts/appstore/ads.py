@@ -6,7 +6,7 @@ have = {p['attributes']['productId']: p['id'] for p in all_pages(f'/v1/apps/{APP
 terr, _ = all_pages('/v1/territories?limit=200'); allT = [{'type': 'territories', 'id': t['id']} for t in terr]
 for t, (name, reach, rate) in TIERS.items():
     for d in DAYS:
-        sku = f'ad_t{t}_d{d}'; inr = rate * d; dw = '1 day' if d == 1 else f'{d} days'; title = f'Ad {name} {dw}'
+        sku = f'ad_t{t}_d{d}'; inr = rate * d; dw = '1 day' if d == 1 else f'{d} days'; title = f'Ad {name}' if d == 1 else f'Ad {name} {dw}'
         if sku not in have:
             c, j = api('POST', '/v2/inAppPurchases', {'data': {'type': 'inAppPurchases', 'attributes': {'name': title, 'productId': sku,
                 'inAppPurchaseType': 'CONSUMABLE', 'familySharable': False, 'reviewNote': 'Ad pack: shows the user\'s promoted post to about %d people a day for %s. Bought on the Promote Post screen.' % (reach, dw)},
@@ -15,7 +15,7 @@ for t, (name, reach, rate) in TIERS.items():
             have[sku] = j['data']['id']
         I = have[sku]; out = [sku]
         c, j = api('POST', '/v1/inAppPurchaseLocalizations', {'data': {'type': 'inAppPurchaseLocalizations', 'attributes': {'name': title, 'locale': 'en-US',
-            'description': f'Reach about {reach} people a day for {dw}.'}, 'relationships': {'inAppPurchaseV2': {'data': {'type': 'inAppPurchases', 'id': I}}}}})
+            'description': f'Reach about {reach} people over 1-30 days.' if d == 1 else f'Reach about {reach} people a day for {dw}.'}, 'relationships': {'inAppPurchaseV2': {'data': {'type': 'inAppPurchases', 'id': I}}}}})
         out.append('loc %d' % c if c >= 300 and c != 409 else 'loc ok')
         c, j = api('POST', '/v1/inAppPurchaseAvailabilities', {'data': {'type': 'inAppPurchaseAvailabilities', 'attributes': {'availableInNewTerritories': True},
             'relationships': {'inAppPurchase': {'data': {'type': 'inAppPurchases', 'id': I}}, 'availableTerritories': {'data': allT}}}})

@@ -62,6 +62,15 @@ func adCountry(forDialCode dialCode: String) -> String? {
     return nil
 }
 
+/// Country whose ads this user sees: from the phone number, else (Google / Apple sign-in
+/// without a number) from the phone's region setting.
+func adViewerCountry(forDialCode dialCode: String) -> String {
+    if let country = adCountry(forDialCode: dialCode) { return country }
+    guard let iso = Locale.current.region?.identifier else { return "Other" }
+    if iso == "TR" { return "Turkey" }   // newer systems say "Türkiye"
+    return Locale(identifier: "en_US").localizedString(forRegionCode: iso) ?? "Other"
+}
+
 private let kCountryCurrency: [String: String] = [
     "India":"₹","Nepal":"₹","Bhutan":"₹",
     "United States":"$","Zimbabwe":"$","El Salvador":"$",
@@ -412,9 +421,9 @@ struct PostAdvertiseView: View {
     @State private var title = ""
     @State private var description = ""
     @State private var link = ""
-    // Ad pack (App Store consumable): daily tier 1...4 × days
+    // Ad pack (App Store consumable): amount 1...4, spread over the days the user picks
     @State private var selectedTier = 2
-    @State private var selectedDays = 7
+    @State private var selectedDays = 5
     @State private var adProducts: [String: Product] = [:]
 
     // Sheet toggles
@@ -436,13 +445,14 @@ struct PostAdvertiseView: View {
     private var tiers: [Int] { kCurrencyTiers[currencySymbol] ?? [3, 6, 12, 25] }
     private var statesForCountry: [String] { kCountryStates[selectedCountry] ?? [] }
 
-    /// Estimated daily reach of each tier (same in every country).
+    /// Estimated people each amount reaches in total, however many days it runs.
     private static let tierReach = [500, 1000, 2000, 4000]
-    private static let tierNames = ["Basic", "Standard", "Plus", "Max"]
+    private var daysText: String { selectedDays == 1 ? "1 day" : "\(selectedDays) days" }
+    private var peoplePerDay: Int { Self.tierReach[selectedTier - 1] / selectedDays }
 
-    private var selectedProductId: String { IAPProducts.adProductId(tier: selectedTier, days: selectedDays) }
+    private var selectedProductId: String { IAPProducts.adProductId(tier: selectedTier) }
     private var selectedAdProduct: Product? { adProducts[selectedProductId] }
-    /// Daily rate of the chosen tier in the target country's currency (kept with the ad as its budget).
+    /// The chosen amount in the target country's currency (kept with the ad as its budget).
     private var budget: String { String(tiers[min(max(selectedTier, 1), tiers.count) - 1]) }
     private var duration: String { String(selectedDays) }
 
@@ -527,8 +537,8 @@ struct PostAdvertiseView: View {
                         .padding(.top, 6)
                         .padding(.bottom, 16)
 
-                    // ── Daily Budget (tier) ──
-                    fieldLabel("Daily Budget")
+                    // ── Total Budget (amount) ──
+                    fieldLabel("Total Budget")
                     tierPicker
                         .padding(.bottom, 18)
 
@@ -726,29 +736,29 @@ struct PostAdvertiseView: View {
         .padding(.horizontal, 16)
     }
 
-    /// The 4 daily tiers: estimated reach and the App Store price per day for the chosen days.
+    /// The 4 amounts: App Store price, total people, and the price per day for the chosen days.
     private var tierPicker: some View {
         VStack(spacing: 0) {
             ForEach(IAPProducts.adTiers, id: \.self) { tier in
                 let on = tier == selectedTier
-                let product = adProducts[IAPProducts.adProductId(tier: tier, days: selectedDays)]
+                let product = adProducts[IAPProducts.adProductId(tier: tier)]
                 Button { selectedTier = tier } label: {
                     HStack(spacing: 12) {
                         Image(systemName: on ? "largecircle.fill.circle" : "circle")
                             .font(.system(size: 18))
                             .foregroundColor(on ? Color(hex: Constant.themeColor) : Color(hex: "#6E6E73"))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(Self.tierNames[tier - 1])
-                                .font(.custom("Inter18pt-SemiBold", size: 14))
+                            Text(product?.displayPrice ?? "…")
+                                .font(.custom("Inter18pt-SemiBold", size: 15))
                                 .foregroundColor(.white)
-                            Text("~\(formatNumber(Self.tierReach[tier - 1])) people/day")
+                            Text("~\(formatNumber(Self.tierReach[tier - 1])) people in total")
                                 .font(.custom("Inter18pt-Regular", size: 12))
                                 .foregroundColor(Color(hex: "#A0A0A5"))
                         }
                         Spacer()
-                        Text(product.map { "\(StoreManager.pricePer($0, units: selectedDays))/day" } ?? "…")
-                            .font(.custom("Inter18pt-SemiBold", size: 13))
-                            .foregroundColor(.white)
+                        Text(product.map { "\(StoreManager.pricePer($0, units: selectedDays))/day" } ?? "")
+                            .font(.custom("Inter18pt-Regular", size: 13))
+                            .foregroundColor(Color(hex: "#A0A0A5"))
                     }
                     .frame(height: 52)
                     .contentShape(Rectangle())
@@ -766,23 +776,20 @@ struct PostAdvertiseView: View {
         .padding(.horizontal, 16)
     }
 
+    /// Slider for 1...30 days. Moving it keeps the price and changes only the per-day figures.
     private var daysPicker: some View {
-        HStack(spacing: 8) {
-            ForEach(IAPProducts.adDays, id: \.self) { d in
-                let on = d == selectedDays
-                Button { selectedDays = d } label: {
-                    Text(d == 1 ? "1 day" : "\(d) days")
-                        .font(.custom(on ? "Inter18pt-SemiBold" : "Inter18pt-Regular", size: 13))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .background(on ? Color(hex: Constant.themeColor) : Color(hex: "#1C1C1E"))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-            }
+        HStack(spacing: 12) {
+            Slider(value: Binding(get: { Double(selectedDays) }, set: { selectedDays = Int($0.rounded()) }),
+                   in: 1...Double(IAPProducts.adMaxDays), step: 1)
+                .tint(Color(hex: Constant.themeColor))
+                .accessibilityLabel("Days")
+            Text(daysText)
+                .font(.custom("Inter18pt-SemiBold", size: 15))
+                .foregroundColor(.white)
+                .frame(width: 72, alignment: .trailing)
         }
-        .padding(.horizontal, 16)
+        .frame(height: 40)
+        .padding(.horizontal, 20)
     }
 
     private var warningBanner: some View {
@@ -820,7 +827,7 @@ struct PostAdvertiseView: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text("\(Self.tierNames[selectedTier - 1]) × \(selectedDays) day\(selectedDays == 1 ? "" : "s")")
+                    Text("\(daysText) · ~\(formatNumber(peoplePerDay)) people/day")
                         .font(.custom("Inter18pt-Regular", size: 12))
                         .foregroundColor(Color(hex: "#6E6E73"))
                     HStack(spacing: 4) {

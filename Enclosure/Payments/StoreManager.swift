@@ -18,9 +18,11 @@ enum IAPProducts {
     /// Advertise packs (consumable): daily tier 1...4 × days. The price of each pack in every
     /// country is tier rate × days, from the per-country daily rates.
     static let adTiers = [1, 2, 3, 4]
-    static let adDays = [1, 3, 7, 15, 30]
-    static func adProductId(tier: Int, days: Int) -> String { "ad_t\(tier)_d\(days)" }
-    static var adIds: [String] { adTiers.flatMap { t in adDays.map { adProductId(tier: t, days: $0) } } }
+    static let adMaxDays = 30
+    /// 4 amounts. The user picks the days (1...30) the amount is spread over, so the price never
+    /// changes with the days. The store ids keep their old "_d1" ending.
+    static func adProductId(tier: Int) -> String { "ad_t\(tier)_d1" }
+    static var adIds: [String] { adTiers.map { adProductId(tier: $0) } }
 
     static func isPremium(_ productId: String) -> Bool { productId.hasPrefix("premium_") }
 }

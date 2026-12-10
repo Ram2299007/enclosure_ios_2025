@@ -40,10 +40,7 @@ struct AdvertisePreviewView: View {
 
     // Resolved owner fields — fall back to current user's cached data when ad.uid matches self
     private var resolvedOwnerName: String {
-        if !ad.ownerName.isEmpty { return ad.ownerName }
-        let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        guard !myUid.isEmpty, ad.uid == myUid else { return "" }
-        return UserDefaults.standard.string(forKey: Constant.full_name) ?? ""
+        ad.displayOwnerName
     }
 
     private var resolvedOwnerPhotoURL: URL? {

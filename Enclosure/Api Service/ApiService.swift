@@ -2751,7 +2751,7 @@ class ApiService {
                 "title": title, "description": description, "link": link,
                 "budget": budget, "duration": duration, "states": states,
                 // the server posts the ad only against this store purchase (checked with Apple /
-                // Google, used once); the pack decides the daily tier and the days
+                // Google, used once); the pack decides the people reached, `duration` the days
                 "iap_platform": iapPlatform, "iap_product_id": iapProductId, "iap_token": iapToken
             ] {
                 if let d = val.data(using: .utf8) { form.append(d, withName: key) }

@@ -301,7 +301,7 @@ struct UnifiedStoryQueueView: View {
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 1.5))
 
-                let adOwnerName = ad.ownerName.isEmpty ? resolvedOwnerName(for: ad) : ad.ownerName
+                let adOwnerName = ad.displayOwnerName
                 if !adOwnerName.isEmpty {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(adOwnerName)
@@ -815,12 +815,6 @@ struct UnifiedStoryQueueView: View {
 
     private func isVideoURL(_ url: URL) -> Bool {
         ["mp4", "mov", "m4v", "avi"].contains(url.pathExtension.lowercased())
-    }
-
-    private func resolvedOwnerName(for ad: AdData) -> String {
-        let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        guard !myUid.isEmpty, ad.uid == myUid else { return "" }
-        return UserDefaults.standard.string(forKey: Constant.full_name) ?? ""
     }
 
     private func resolvedOwnerPhoto(for ad: AdData) -> URL? {

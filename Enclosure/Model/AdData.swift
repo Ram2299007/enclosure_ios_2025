@@ -1,6 +1,14 @@
 import Foundation
 
 struct AdData: Identifiable {
+    /// Name shown on the ad; an account without a name shows as "Sponsored".
+    var displayOwnerName: String {
+        if !ownerName.isEmpty { return ownerName }
+        let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        let mine = !myUid.isEmpty && uid == myUid ? UserDefaults.standard.string(forKey: Constant.full_name) ?? "" : ""
+        return mine.isEmpty || mine == "null" ? "Sponsored" : mine
+    }
+
     let id: String
     let uid: String
     let title: String
@@ -36,7 +44,8 @@ struct AdData: Identifiable {
             mediaURLs = []
         }
 
-        ownerName = dict["owner_name"] as? String ?? ""
+        let name = (dict["owner_name"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        ownerName = name == "null" ? "" : name
         if let photo = dict["owner_photo"] as? String, !photo.isEmpty {
             let full = photo.hasPrefix("http") ? photo : Constant.baseURL + photo
             ownerPhotoURL = URL(string: full)

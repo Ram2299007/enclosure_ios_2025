@@ -896,7 +896,7 @@ struct StoryBottomSheetView: View {
         guard !uid.isEmpty else { print("📢 [fetchAds] uid empty, skipping"); return }
 
         // Ads are fetched under the same country name they are posted with.
-        let country = adCountry(forDialCode: dialCode) ?? "Other"
+        let country = adViewerCountry(forDialCode: dialCode)
 
         print("📢 [fetchAds] calling API uid=\(uid) dialCode=\(dialCode) country=\(country)")
 
