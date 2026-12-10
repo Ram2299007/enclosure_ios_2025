@@ -168,9 +168,12 @@ struct StoryViewerView: View {
                         .buttonStyle(.plain)
 
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(ownerName)
-                                .font(.custom("Inter18pt-SemiBold", size: 14))
-                                .foregroundColor(.white)
+                            HStack(spacing: 0) {
+                                Text(ownerName)
+                                    .font(.custom("Inter18pt-SemiBold", size: 14))
+                                    .foregroundColor(.white)
+                                OfficialBadge(uid: ownerUid, size: 15)
+                            }
                             if let date = currentStory?.createdDate {
                                 Text(relativeTime(from: date))
                                     .font(.custom("Inter18pt-Regular", size: 11))
@@ -443,6 +446,9 @@ struct StoryViewerView: View {
                 }
                 .buttonStyle(.plain)
 
+                if OfficialAccount.is(ownerUid) {
+                    Spacer()   // the official account takes likes, not replies
+                } else {
                 // ── Replies bubble button ──
                 Button {
                     isPaused = true
@@ -500,6 +506,7 @@ struct StoryViewerView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(replyText.isEmpty)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.top, 10)

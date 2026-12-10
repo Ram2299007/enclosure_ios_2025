@@ -64,7 +64,7 @@ struct UserInfoScreen: View {
                         captionSection
 
                         // #18f: safety number
-                        encryptionSection
+                        if !OfficialAccount.is(recUserId) { encryptionSection }
                     }
                 }
             }
@@ -204,12 +204,15 @@ struct UserInfoScreen: View {
             
             VStack(alignment: .leading, spacing: 3) {
                 // Name
-                Text((profile?.full_name ?? "Name") + (recUserId == Constant.SenderIdMy ? " (You)" : ""))
-                    .font(.custom("Inter18pt-SemiBold", size: 19))
-                    .foregroundColor(Color("TextColor"))
+                HStack(spacing: 0) {
+                    Text((profile?.full_name ?? "Name") + (recUserId == Constant.SenderIdMy ? " (You)" : ""))
+                        .font(.custom("Inter18pt-SemiBold", size: 19))
+                        .foregroundColor(Color("TextColor"))
+                    OfficialBadge(uid: recUserId, size: 20)
+                }
                 
                 // Phone
-                Text(profile?.mobile_no ?? "Mobile Number")
+                Text(OfficialAccount.is(recUserId) ? "Official account" : (profile?.mobile_no ?? "Mobile Number"))
                     .font(.custom("Inter18pt-Medium", size: 15))
                     .foregroundColor(Color("gray"))
             }

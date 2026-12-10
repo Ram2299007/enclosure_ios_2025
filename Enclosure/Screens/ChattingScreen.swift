@@ -1100,10 +1100,20 @@ struct ChattingScreen: View {
                             .padding(.trailing, 16)
                             
                             // Name
-                            Text(contact.fullName)
-                                .font(.custom("Inter18pt-Medium", size: 16))
-                                .foregroundColor(Color("TextColor"))
-                                .lineLimit(1)
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 0) {
+                                    Text(contact.fullName)
+                                        .font(.custom("Inter18pt-Medium", size: 16))
+                                        .foregroundColor(Color("TextColor"))
+                                        .lineLimit(1)
+                                    OfficialBadge(uid: contact.uid)
+                                }
+                                if OfficialAccount.is(contact.uid) {
+                                    Text("Official account")
+                                        .font(.custom("Inter18pt-Medium", size: 12))
+                                        .foregroundColor(Color("gray3"))
+                                }
+                            }
                         }
                     }
                     
@@ -1639,7 +1649,16 @@ struct ChattingScreen: View {
             // Message input container (messageboxContainer) - hide when current user blocked other user
             // Android: binding.messageboxContainer.setVisibility(View.GONE) when block = true
             // When isBlockedByUser is true, Android disables the input but doesn't hide it completely
-            if !isUserBlocked {
+            if OfficialAccount.is(contact.uid) {
+                // one-way: the official account takes no replies
+                Text(OfficialAccount.note)
+                    .font(.custom("Inter18pt-Medium", size: 13))
+                    .foregroundColor(Color("TextColor").opacity(0.75))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity)
+            } else if !isUserBlocked {
                 messageInputContainer
                     .disabled(isBlockedByUser) // Disable input when blocked by user (matching Android)
             }
@@ -2463,7 +2482,7 @@ struct ChattingScreen: View {
             VStack(alignment: .trailing, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     // Voice Call and Video Call row (first row)
-                    if Constant.SenderIdMy != contact.uid {
+                    if Constant.SenderIdMy != contact.uid && !OfficialAccount.is(contact.uid) {
                         HStack(spacing: 0) {
                             // Voice Call
                             Button(action: {

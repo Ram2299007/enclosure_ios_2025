@@ -252,9 +252,12 @@ struct UnifiedStoryQueueView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(ownerName)
-                        .font(.custom("Inter18pt-SemiBold", size: 14))
-                        .foregroundColor(.white)
+                    HStack(spacing: 0) {
+                        Text(ownerName)
+                            .font(.custom("Inter18pt-SemiBold", size: 14))
+                            .foregroundColor(.white)
+                        OfficialBadge(uid: ownerUid, size: 15)
+                    }
                     if let date = story.createdDate {
                         Text(relativeTime(from: date))
                             .font(.custom("Inter18pt-Regular", size: 11))
@@ -435,7 +438,7 @@ struct UnifiedStoryQueueView: View {
             if ownerUid == Constant.SenderIdMy {
                 ownStoriesFooter(story: story)
             } else {
-                replyBar(ownerName: ownerName, storyId: story.id)
+                replyBar(ownerUid: ownerUid, ownerName: ownerName, storyId: story.id)
             }
         } else if let seg = currentSegment, case .adMedia(let ad, _) = seg {
             adBottomOverlay(ad: ad)
@@ -506,7 +509,7 @@ struct UnifiedStoryQueueView: View {
 
     // MARK: - Reply bar (contact stories)
 
-    private func replyBar(ownerName: String, storyId: String) -> some View {
+    private func replyBar(ownerUid: String, ownerName: String, storyId: String) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button(action: sendLike) {
@@ -521,6 +524,9 @@ struct UnifiedStoryQueueView: View {
                 }
                 .buttonStyle(.plain)
 
+                if OfficialAccount.is(ownerUid) {
+                    Spacer()   // the official account takes likes, not replies
+                } else {
                 Button { isPaused = true; player?.pause(); showRepliesSheet = true } label: {
                     ZStack {
                         Circle().fill(Color.white.opacity(0.15)).frame(width: 44, height: 44)
@@ -565,6 +571,7 @@ struct UnifiedStoryQueueView: View {
                     }
                 }
                 .buttonStyle(.plain).disabled(replyText.isEmpty)
+                }
             }
             .padding(.horizontal, 12).padding(.top, 10)
             .padding(.bottom, keyboardHeight > 0 ? 12 : 32)

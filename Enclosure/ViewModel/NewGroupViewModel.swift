@@ -64,7 +64,7 @@ final class NewGroupViewModel: ObservableObject {
                     let fetchedList = data ?? []
                     // Filter out current user (similar to Android)
                     let filtered = fetchedList.filter { contact in
-                        contact.uid != uid
+                        contact.uid != uid && !OfficialAccount.is(contact.uid)
                     }
                     self.contacts = filtered
                     self.hasCachedContacts = !filtered.isEmpty
@@ -97,7 +97,7 @@ final class NewGroupViewModel: ObservableObject {
                 
                 // Filter out current user
                 let uid = Constant.SenderIdMy
-                let filtered = cachedContacts.filter { $0.uid != uid }
+                let filtered = cachedContacts.filter { $0.uid != uid && !OfficialAccount.is($0.uid) }
                 self.contacts = filtered
                 self.hasCachedContacts = !filtered.isEmpty
                 

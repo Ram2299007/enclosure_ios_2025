@@ -35,7 +35,7 @@ struct ShareExternalDataContactScreen: View {
     
     // Filter out blocked users (matching Android setAdapter logic)
     private var availableContacts: [UserActiveContactModel] {
-        viewModel.chatList.filter { !$0.block }
+        viewModel.chatList.filter { !$0.block && !OfficialAccount.is($0.uid) }
     }
     
     private var filteredContacts: [UserActiveContactModel] {

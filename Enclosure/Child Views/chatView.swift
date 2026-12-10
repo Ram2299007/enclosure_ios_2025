@@ -233,6 +233,7 @@ struct chatView: View {
                             .font(.custom("Inter18pt-SemiBold", size: 16))
                             .foregroundColor(Color("TextColor"))
                             .lineLimit(1) // singleLine="true" equivalent
+                        OfficialBadge(uid: chat.uid)
                         
                         Spacer()
                         
@@ -581,10 +582,11 @@ struct chatView: View {
                 
                 VStack(alignment: .leading, spacing: 0) {
                     // Name and Time
-                    HStack {
-                        Text("@Enclosureforworld")
+                    HStack(spacing: 0) {
+                        Text(OfficialAccount.name)
                             .font(.custom("Inter18pt-SemiBold", size: 16))
                             .foregroundColor(Color("TextColor"))
+                        OfficialBadge(uid: OfficialAccount.uid)
                         Spacer()
                         Text(currentTime)
                             .font(.custom("Inter18pt-Medium", size: 12))
@@ -693,6 +695,7 @@ struct chatView: View {
                                             .font(.custom("Inter18pt-SemiBold", size: 16))
                                             .foregroundColor(Color("TextColor"))
                                             .lineLimit(1)
+                                        OfficialBadge(uid: chat.uid)
                                         
                                         Spacer()
                                         

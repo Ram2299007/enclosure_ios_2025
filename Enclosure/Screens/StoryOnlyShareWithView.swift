@@ -13,8 +13,8 @@ struct StoryOnlyShareWithView: View {
 
     private var filtered: [UserActiveContactModel] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !trimmed.isEmpty else { return viewModel.chatList.filter { !$0.block } }
-        return viewModel.chatList.filter { !$0.block && (
+        guard !trimmed.isEmpty else { return viewModel.chatList.filter { !$0.block && !OfficialAccount.is($0.uid) } }
+        return viewModel.chatList.filter { !$0.block && !OfficialAccount.is($0.uid) && (
             $0.fullName.lowercased().contains(trimmed) ||
             $0.mobileNo.contains(trimmed)
         )}

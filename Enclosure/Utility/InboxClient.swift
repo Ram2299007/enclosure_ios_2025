@@ -240,6 +240,11 @@ final class InboxClient {
             case "msg":
                 var ts = (body["timestamp"] as? NSNumber)?.int64Value ?? 0
                 if ts <= 0 { ts = (it["ts"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000) }
+                if OfficialAccount.is(from) {   // sent by the server: show it in this phone's time zone
+                    let f = DateFormatter()
+                    f.dateFormat = "hh:mm a"
+                    body["time"] = f.string(from: Date(timeIntervalSince1970: Double(ts) / 1000))
+                }
                 store.put(chatUid: from, modelId: id, fromUid: from, ts: ts,
                           status: LocalMessageStore.statusReceived, body: body)
                 chats.insert(from)

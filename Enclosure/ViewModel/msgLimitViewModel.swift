@@ -58,7 +58,7 @@ class MsgLimitViewModel: ObservableObject {
                     let fetchedList = data ?? []
                     // Filter out current user and blocked users (similar to Android)
                     self.allChatList = fetchedList.filter { contact in
-                        contact.uid != uid // Filter out current user
+                        contact.uid != uid && !OfficialAccount.is(contact.uid) // Filter out current user
                         // Note: Add block check if UserActiveContactModel has a block property
                     }
                     self.chatList = self.allChatList.filter { $0.uid != Constant.SenderIdMy }

@@ -29,13 +29,14 @@ struct ForwardContactPicker: View {
     
     private var filteredContacts: [UserActiveContactModel] {
         guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return viewModel.chatList
+            return viewModel.chatList.filter { !OfficialAccount.is($0.uid) }
         }
         
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return viewModel.chatList.filter { contact in
-            contact.fullName.lowercased().contains(trimmed) ||
-            contact.mobileNo.contains(trimmed)
+            !OfficialAccount.is(contact.uid) &&
+            (contact.fullName.lowercased().contains(trimmed) ||
+            contact.mobileNo.contains(trimmed))
         }
     }
     

@@ -332,10 +332,13 @@ struct DummyChattingScreen: View {
                         .padding(.trailing, 16)
                         
                         // Name
-                        Text("@Enclosureforworld")
-                            .font(.custom("Inter18pt-Medium", size: 16))
-                            .foregroundColor(Color("TextColor"))
-                            .lineLimit(1)
+                        HStack(spacing: 0) {
+                            Text(OfficialAccount.name)
+                                .font(.custom("Inter18pt-Medium", size: 16))
+                                .foregroundColor(Color("TextColor"))
+                                .lineLimit(1)
+                            OfficialBadge(uid: OfficialAccount.uid)
+                        }
                     }
                     
                     Spacer()

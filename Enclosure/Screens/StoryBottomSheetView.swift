@@ -78,7 +78,9 @@ struct StoryBottomSheetView: View {
         // Unseen groups first (most recent), then fully-seen groups (most recent)
         let unseen = groups.filter { !isGroupAllSeen($0) }.sorted { ($0.latestDate ?? .distantPast) > ($1.latestDate ?? .distantPast) }
         let seen   = groups.filter {  isGroupAllSeen($0) }.sorted { ($0.latestDate ?? .distantPast) > ($1.latestDate ?? .distantPast) }
-        return unseen + seen
+        let sorted = unseen + seen
+        // the official account is always first
+        return sorted.filter { OfficialAccount.is($0.id) } + sorted.filter { !OfficialAccount.is($0.id) }
     }
 
     private var hiddenGroups: [ContactStoryGroup] {
@@ -826,9 +828,12 @@ struct StoryBottomSheetView: View {
             .onTapGesture { selectedContactGroup = group }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(group.fullName)
-                    .font(.custom("Inter18pt-SemiBold", size: 15))
-                    .foregroundColor(Color("TextColor"))
+                HStack(spacing: 0) {
+                    Text(group.fullName)
+                        .font(.custom("Inter18pt-SemiBold", size: 15))
+                        .foregroundColor(Color("TextColor"))
+                    OfficialBadge(uid: group.id, size: 16)
+                }
 
                 if let date = group.latestDate {
                     Text(relativeTime(from: date))
