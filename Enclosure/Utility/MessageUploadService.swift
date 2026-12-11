@@ -184,6 +184,10 @@ class MessageUploadService {
                     let errorMessage = json["message"] as? String ?? "Unknown error"
                     print("🚫 Server error 205: \(errorMessage)")
                     completion(false, errorMessage)
+                } else if errorCode == 403 {   // the other person's daily message limit: not sent
+                    let errorMessage = json["message"] as? String ?? ""
+                    MessageLimit.notSent(model, serverMessage: errorMessage)
+                    completion(false, errorMessage)
                 } else {
                     let errorMessage = json["message"] as? String ?? "Unknown error"
                     print("🚫 Server error: \(errorMessage)")

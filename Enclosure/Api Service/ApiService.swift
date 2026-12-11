@@ -144,8 +144,9 @@ class ApiService {
                                     }
                                 } else if lockScreen == "0" {
                                     if lock3 == "lock3" {
-
-                                        // TODO: NEED TO CALL LOCKSCREEN.SWIFT ACTIVITY HERE
+                                        // changing the code: only after the old one was right
+                                        guard message == "Screen unlocked !" else { completion(false, message); return }
+                                        SleepLockOffline.rightCode()
 
                                         self.isActive = true
 
@@ -160,6 +161,7 @@ class ApiService {
 
                                         completion(true, "Navigate to lock screen")
                                     } else if message == "Screen unlocked !" {
+                                        SleepLockOffline.rightCode()
 
                                         // Clear sleep mode if it was set (matching Android logic)
                                         if let sleepKey = UserDefaults.standard.string(forKey: Constant.sleepKey), sleepKey == Constant.sleepKey {
@@ -187,6 +189,18 @@ class ApiService {
                         completion(false, "Invalid response format")
                     }
                 case .failure(let error):
+                    // no internet while opening: the code this phone knows (same tries limit)
+                    if lockScreen == "0" && lock3 != "lock3" && (error.isSessionTaskError || error.underlyingError is URLError) {
+                        let (ok, msg) = SleepLockOffline.open(pin: lockScreenPin)
+                        DispatchQueue.main.async {
+                            if ok, UserDefaults.standard.string(forKey: Constant.sleepKey) == Constant.sleepKey {
+                                UserDefaults.standard.set("", forKey: Constant.sleepKey)
+                                UserDefaults.standard.set("", forKey: Constant.sleepKeyCheckOFF)
+                            }
+                            completion(ok, msg)
+                        }
+                        return
+                    }
                     completion(false, error.localizedDescription)
                 }
             }

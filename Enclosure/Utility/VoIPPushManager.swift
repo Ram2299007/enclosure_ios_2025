@@ -298,14 +298,12 @@ extension VoIPPushManager: PKPushRegistryDelegate {
         let isVoiceCallEnabled = sharedDefaults?.object(forKey: "voiceRadioKey") as? Bool ?? true
         let isVideoCallEnabled = sharedDefaults?.object(forKey: "videoRadioKey") as? Bool ?? true
         
-        if !isVideoCall && !isVoiceCallEnabled {
-            NSLog("🔇 [VoIP] Voice call SUPPRESSED - audio call toggle is OFF")
-            completion()
-            return
-        }
-        if isVideoCall && !isVideoCallEnabled {
-            NSLog("🔇 [VoIP] Video call SUPPRESSED - video call toggle is OFF")
-            completion()
+        // Turned off in the profile: the server normally sends no such push (server/php-calls). If one still comes,
+        // iOS requires every VoIP push to be shown to CallKit (else it stops delivering them), so report it and
+        // end it at once instead of dropping it.
+        if (!isVideoCall && !isVoiceCallEnabled) || (isVideoCall && !isVideoCallEnabled) {
+            NSLog("🔇 [VoIP] \(isVideoCall ? "Video" : "Voice") call turned off: reported to CallKit and ended")
+            CallKitManager.shared.reportRejectedCall { completion() }
             return
         }
 

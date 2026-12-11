@@ -9,6 +9,7 @@ struct MainActivityOld: View {
     @State private var isSearchActive = false
     @FocusState private var isSearchFieldFocused: Bool
     @State private var isCallEnabled = true
+    @State private var callSettingsFromServer = false   // set while the server's call settings are applied
     @State private var isVideoCallEnabled = true
     @State private var isTapped = false
     @State private var isVStackVisible = false
@@ -1147,6 +1148,9 @@ struct MainActivityOld: View {
             .onChange(of: isCallEnabled) { newValue in
                 // Matching Android switchcall.setOnCheckedChangeListener
                 let sharedDefaults = UserDefaults(suiteName: "group.com.enclosure.data")
+                // the server's value arriving (already kept), or the saved value loading: no save, no toast
+                if callSettingsFromServer || UserDefaults.standard.string(forKey: Constant.voiceRadioKey) == (newValue ? Constant.voiceRadioKey : "") { return }
+                CallSettings.save(voice: newValue)   // kept on the server (server/php-calls)
                 if newValue {
                     UserDefaults.standard.set(Constant.voiceRadioKey, forKey: Constant.voiceRadioKey)
                     sharedDefaults?.set(true, forKey: Constant.voiceRadioKey)
@@ -1160,6 +1164,8 @@ struct MainActivityOld: View {
             .onChange(of: isVideoCallEnabled) { newValue in
                 // Matching Android switchVideocall.setOnCheckedChangeListener
                 let sharedDefaults = UserDefaults(suiteName: "group.com.enclosure.data")
+                if callSettingsFromServer || UserDefaults.standard.string(forKey: Constant.videoRadioKey) == (newValue ? Constant.videoRadioKey : "") { return }
+                CallSettings.save(video: newValue)
                 if newValue {
                     UserDefaults.standard.set(Constant.videoRadioKey, forKey: Constant.videoRadioKey)
                     sharedDefaults?.set(true, forKey: Constant.videoRadioKey)
@@ -1186,6 +1192,14 @@ struct MainActivityOld: View {
             let sharedDefaults = UserDefaults(suiteName: "group.com.enclosure.data")
             sharedDefaults?.set(isCallEnabled, forKey: Constant.voiceRadioKey)
             sharedDefaults?.set(isVideoCallEnabled, forKey: Constant.videoRadioKey)
+            // The server's settings win (a reinstall or a new phone gets them back); the switches follow
+            CallSettings.sync { voice, video in
+                guard voice != isCallEnabled || video != isVideoCallEnabled else { return }
+                callSettingsFromServer = true
+                isCallEnabled = voice
+                isVideoCallEnabled = video
+                DispatchQueue.main.async { callSettingsFromServer = false }
+            }
             
             // Smooth fade-in animation when view appears
             withAnimation(.easeInOut(duration: 0.3)) {

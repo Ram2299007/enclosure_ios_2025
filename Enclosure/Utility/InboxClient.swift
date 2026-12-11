@@ -279,6 +279,15 @@ final class InboxClient {
                 DispatchQueue.main.async {
                     NotificationCenter.default.post(name: .callSignal, object: nil, userInfo: info)
                 }
+                if body["reason"] as? String == "calls_off" {   // the callee turned this kind of call off (server/php-calls)
+                    let video = body["video"] as? Bool ?? false
+                    ChatCacheManager.shared.fetchChats { chats in
+                        let name = chats.first(where: { $0.uid == from })?.fullName ?? ""
+                        DispatchQueue.main.async {
+                            Constant.showToast(message: "\(name.isEmpty ? "This person" : name) has turned off \(video ? "video" : "voice") calls.")
+                        }
+                    }
+                }
             default:
                 break   // unknown kinds are acknowledged and ignored
             }

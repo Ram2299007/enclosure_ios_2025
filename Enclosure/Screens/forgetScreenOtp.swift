@@ -253,11 +253,11 @@ struct forgetScreenOtp: View {
                                                                                 print("Lock Screen: \(data["lock_screen"] as? String ?? "N/A")")
                                                                                 print("Lock Screen PIN: \(data["lock_screen_pin"] as? String ?? "N/A")")
 
+                                                                                // the server resets the code to 360 (it no longer reveals it)
+                                                                                UserDefaults.standard.set(data["lock_screen_pin"] as? String ?? "360", forKey: "lockKey")
+                                                                                SleepLockOffline.rightCode()
                                                                                 dismiss()
-                                                                                Constant
-                                                                                    .showToast(
-                                                                                        message: "\(data["lock_screen_pin"] as? String ?? "N/A")°"
-                                                                                    )
+                                                                                Constant.showToast(message: message)
 
                                                                             }
                                                                         } else {
@@ -298,11 +298,11 @@ struct forgetScreenOtp: View {
                                                     print("Lock Screen: \(data["lock_screen"] as? String ?? "N/A")")
                                                     print("Lock Screen PIN: \(data["lock_screen_pin"] as? String ?? "N/A")")
 
+                                                    // the server resets the code to 360 (it no longer reveals it)
+                                                    UserDefaults.standard.set(data["lock_screen_pin"] as? String ?? "360", forKey: "lockKey")
+                                                    SleepLockOffline.rightCode()
                                                     dismiss()
-                                                    Constant
-                                                        .showToast(
-                                                            message: "\(data["lock_screen_pin"] as? String ?? "N/A")°"
-                                                        )
+                                                    Constant.showToast(message: message)
 
                                                 }
                                             } else {
