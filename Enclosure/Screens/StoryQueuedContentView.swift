@@ -283,6 +283,11 @@ struct UnifiedStoryQueueView: View {
                         } else {
                             Button("Hide \(ownerName)", role: .destructive) { showHideAlert = true }
                         }
+                        if ReportManager.canReport(ownerUid) {   // Report (App Store 1.2)
+                            Button("Report", role: .destructive) {
+                                ReportManager.reportStory(ownerUid: ownerUid, storyId: "\(story.id)")
+                            }
+                        }
                     }
                 } label: {
                     VStack(spacing: 3) {

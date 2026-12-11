@@ -205,6 +205,11 @@ struct StoryViewerView: View {
                                     showHideAlert = true
                                 }
                             }
+                            if !isOwnStory && ReportManager.canReport(ownerUid) {   // Report (App Store 1.2)
+                                Button("Report", role: .destructive) {
+                                    ReportManager.reportStory(ownerUid: ownerUid, storyId: "\(currentStory?.id ?? "")")
+                                }
+                            }
                         } label: {
                             VStack(spacing: 3) {
                                 Circle()

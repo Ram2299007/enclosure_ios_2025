@@ -82,6 +82,11 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                 top?.present(host, animated: false)
             }
         }
+        // Test hook (Debug only): `-reportTest user:11` shows the Report sheet; `-reportTest send:user:11:spam`
+        // sends that report without the sheet (logs "🧪 [ReportTest]").
+        if let spec = UserDefaults.standard.string(forKey: "reportTest"), !spec.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { ReportManager.debugTest(spec) }
+        }
         // Test hook (Debug only): `-otpSendTest +8600000000123` runs the login "Send code" request,
         // so a country without SMS shows the "Coming soon for your country" toast.
         if let number = UserDefaults.standard.string(forKey: "otpSendTest"), !number.isEmpty {

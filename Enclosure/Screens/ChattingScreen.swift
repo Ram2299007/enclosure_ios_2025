@@ -2614,6 +2614,26 @@ struct ChattingScreen: View {
                         }
                         .buttonStyle(MenuItemRippleStyle())
                     }
+
+                    // Report (App Store 1.2)
+                    if ReportManager.canReport(contact.uid) {
+                        Button(action: {
+                            withAnimation { showMenu = false }
+                            ReportManager.reportUser(contact.uid)
+                        }) {
+                            HStack {
+                                Text("Report")
+                                    .font(.custom("Inter18pt-Medium", size: 17))
+                                    .foregroundColor(Color(hex: "#EC0001"))
+                                Spacer()
+                            }
+                            .padding(.leading, 15)
+                            .padding(.vertical, 18)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(MenuItemRippleStyle())
+                    }
                 }
             }
             .background(
@@ -18423,6 +18443,38 @@ struct MessageLongPressDialog: View {
                                     .frame(height: 0.5)
                                     .padding(.top, 6)
                                     .opacity(0) // invisible
+
+                                // Report (App Store 1.2): other people's messages only
+                                if !isSentByMe && ReportManager.canReport(message.uid) {
+                                    Button(action: {
+                                        let m = message
+                                        isPresented = false
+                                        ReportManager.reportMessage(senderUid: m.uid, modelId: m.id, text: m.message.isEmpty ? (m.caption ?? "") : m.message,
+                                                                    dataType: m.dataType, media: m.document)
+                                    }) {
+                                        HStack(spacing: 0) {
+                                            Text("Report")
+                                                .font(.custom("Inter18pt-Regular", size: 16))
+                                                .fontWeight(.bold)
+                                                .foregroundColor(Color(hex: "#EC0001"))
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.leading, 15)
+                                            HStack {
+                                                Spacer()
+                                                Image(systemName: "flag")
+                                                    .font(.system(size: 19))
+                                                    .foregroundColor(Color(hex: "#EC0001"))
+                                                    .padding(.trailing, 15)
+                                            }
+                                            .frame(maxWidth: .infinity)
+                                        }
+                                        .frame(minHeight: 36)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.top, 6)
+                                        .padding(.bottom, 8)
+                                    }
+                                    .buttonStyle(DialogButtonStyle())
+                                }
                             }
                             .frame(width: 220) // layout_width="220dp"
                             .background(
