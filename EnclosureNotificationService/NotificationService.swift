@@ -109,6 +109,14 @@ final class NotificationService: UNNotificationServiceExtension {
         let invalidValues: Set<String> = ["NA", "na", "null", "nil", "none", ""]
         var photoUrlString = invalidValues.contains(rawPhoto) ? "" : rawPhoto
         let senderUid = stringValue(userInfo["friendUidKey"])
+        // Muted in the chat list (ChatPrefs, app group): no sound, no banner; it stays in the notification list
+        if let until = UserDefaults(suiteName: "group.com.enclosure.data")?.double(forKey: "mute:u:" + senderUid),
+           until > Date().timeIntervalSince1970 {
+            bestAttemptContent.sound = nil
+            if #available(iOS 15.0, *) { bestAttemptContent.interruptionLevel = .passive }
+            contentHandler(bestAttemptContent)
+            return
+        }
         let payloadSenderName = (userInfo["user_nameKey"] as? String)
             ?? (userInfo["name"] as? String)
             ?? "Unknown"

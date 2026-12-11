@@ -31,8 +31,12 @@ struct chatView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    @State private var showArchived = false   // "Archived" view (ChatPrefs)
+    @State private var prefsTick = 0          // redraw after a pin / mute / archive change
+
     private var filteredChatList: [UserActiveContactModel] {
-        guard !trimmedSearchText.isEmpty else { return viewModel.chatList }
+        let _ = prefsTick
+        guard !trimmedSearchText.isEmpty else { return ChatPrefs.arrange(viewModel.chatList, archivedView: showArchived) }
 
         return viewModel.chatList.filter { chat in
             chat.fullName.lowercased().contains(trimmedSearchText.lowercased()) ||
@@ -92,6 +96,33 @@ struct chatView: View {
                 let _ = print("🟡 [chatView] Showing DATA state - \(filteredChatList.count) items (filtered from \(viewModel.chatList.count))")
                 ScrollView {
                     VStack(spacing: 0) {
+                        // "Archived (n)" above the chats, like WhatsApp; in the archived view it goes back
+                        if trimmedSearchText.isEmpty && (showArchived || ChatPrefs.archivedCount > 0) {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) { showArchived.toggle() }
+                                ChatPrefs.viewingArchived = showArchived
+                            } label: {
+                                HStack(spacing: 20) {
+                                    Image(systemName: showArchived ? "chevron.left" : "archivebox")
+                                        .font(.system(size: 18))
+                                        .foregroundColor(Color("gray3"))
+                                        .frame(width: 24)
+                                    Text(showArchived ? "Archived chats" : "Archived")
+                                        .font(.custom("Inter18pt-Medium", size: 15))
+                                        .foregroundColor(Color("TextColor"))
+                                    Spacer()
+                                    if !showArchived {
+                                        Text("\(ChatPrefs.archivedCount)")
+                                            .font(.custom("Inter18pt-Medium", size: 13))
+                                            .foregroundColor(Color("gray3"))
+                                    }
+                                }
+                                .padding(.horizontal, 24)
+                                .frame(height: 52)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                         ForEach(filteredChatList, id: \.uid) { chat in
                             ContactCardView(
                                 chat: chat,
@@ -115,6 +146,7 @@ struct chatView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onReceive(NotificationCenter.default.publisher(for: ChatPrefs.changed)) { _ in prefsTick += 1 }
         .onAppear {
             print("🟡 [chatView] onAppear - fetching chat list for uid: \(Constant.SenderIdMy)")
             viewModel.fetchChatList(uid: Constant.SenderIdMy)
@@ -251,6 +283,14 @@ struct chatView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                         Spacer()
+
+                        // muted / pinned (ChatPrefs), like WhatsApp
+                        if ChatPrefs.isMuted(ChatPrefs.user(chat.uid)) {
+                            Image(systemName: "bell.slash.fill").font(.system(size: 12)).foregroundColor(Color("gray3")).padding(.top, 5).padding(.trailing, 6)
+                        }
+                        if ChatPrefs.isPinned(ChatPrefs.user(chat.uid)) {
+                            Image(systemName: "pin.fill").font(.system(size: 12)).rotationEffect(.degrees(45)).foregroundColor(Color("gray3")).padding(.top, 5).padding(.trailing, 8)
+                        }
 
                         // Notification Badge LinearLayout - layout_gravity="end", marginTop="5dp"
                         if chat.notification > 0 {
@@ -637,7 +677,29 @@ struct chatView: View {
         let position: CGPoint
         @Binding var isShowing: Bool
         let onDelete: () -> Void
-        
+        @State private var showMuteChoice = false
+
+        private var key: String { ChatPrefs.user(chat.uid) }
+        private var isPinned: Bool { ChatPrefs.isPinned(key) }
+        private var isMuted: Bool { ChatPrefs.isMuted(key) }
+        private func close() {
+            ChatPrefs.notify()
+            withAnimation(.easeOut(duration: 0.2)) { isShowing = false }
+        }
+        private func prefButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+            Button(action: action) {
+                HStack(spacing: 8) {
+                    Spacer()
+                    Image(systemName: icon).font(.system(size: 18)).foregroundColor(Color("gray3")).frame(width: 26)
+                    Text(title).font(.custom("Inter18pt-Bold", size: 16)).foregroundColor(Color("TextColor"))
+                    Spacer()
+                }
+                .frame(height: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlainButtonStyle())
+        }
+
         // Calculate adjusted offset X - full width (match_parent)
         private func adjustedOffsetX(in geometry: GeometryProxy) -> CGFloat {
             // Android XML uses match_parent for dialog width, so no horizontal offset needed
@@ -647,7 +709,7 @@ struct chatView: View {
         // Calculate adjusted offset Y - matching messageLmtView.swift logic
         private func adjustedOffsetY(in geometry: GeometryProxy) -> CGFloat {
             let contactCardHeight: CGFloat = 82 // Contact card with padding
-            let deleteButtonHeight: CGFloat = 83 // Button (48) + margins (10+25)
+            let deleteButtonHeight: CGFloat = 83 + 154 // Delete (48 + margins) and Pin / Mute / Archive (3 x 48 + 10)
             let dialogHeight = contactCardHeight + deleteButtonHeight // ~165
             let padding: CGFloat = 20
             let frame = geometry.frame(in: .global)
@@ -735,6 +797,34 @@ struct chatView: View {
                         .background(Color("BackgroundColor"))
                         .shadow(color: Color.black.opacity(0.15), radius: 10, x: 0, y: 5) // elevation="10dp"
                         
+                        // Pin / Mute / Archive (ChatPrefs), like WhatsApp
+                        VStack(spacing: 0) {
+                            prefButton(isPinned ? "Unpin chat" : "Pin chat", "pin") {
+                                if !ChatPrefs.setPinned(key, !isPinned) { Constant.showToast(message: "You can only pin up to 3 chats") }
+                                close()
+                            }
+                            prefButton(isMuted ? "Unmute" : "Mute", "bell.slash") {
+                                if isMuted { ChatPrefs.unmute(key); close() } else { showMuteChoice = true }
+                            }
+                            if !OfficialAccount.is(chat.uid) {
+                                prefButton(ChatPrefs.viewingArchived ? "Unarchive" : "Archive", "archivebox") {
+                                    ChatPrefs.setArchived(key, !ChatPrefs.viewingArchived)
+                                    Constant.showToast(message: ChatPrefs.viewingArchived ? "Chat unarchived" : "Chat archived")
+                                    close()
+                                }
+                            }
+                        }
+                        .background(Color("dxForward"))
+                        .cornerRadius(20)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 10)
+                        .confirmationDialog("Mute notifications", isPresented: $showMuteChoice, titleVisibility: .visible) {
+                            Button("8 hours") { ChatPrefs.mute(key, seconds: 8 * 3600); close() }
+                            Button("1 week") { ChatPrefs.mute(key, seconds: 7 * 24 * 3600); close() }
+                            Button("Always") { ChatPrefs.mute(key, seconds: ChatPrefs.muteAlways); close() }
+                            Button("Cancel", role: .cancel) {}
+                        }
+
                         // CardView id="deletecardview" - Delete button
                         // layout_marginHorizontal="20dp" layout_marginTop="10dp" layout_marginBottom="25dp"
                         // cardCornerRadius="20dp" cardBackgroundColor="@color/dxForward"
