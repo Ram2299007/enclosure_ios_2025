@@ -271,18 +271,15 @@ struct CircularSeekBar: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        let dx = value.location.x - center.x
-                        let dy = value.location.y - center.y
-                        var newAngle = atan2(dy, dx) * 180 / .pi
-                        if newAngle < 0 {
-                            newAngle += 360
+                        // SleepDial: 0° at the top, stops at 0/360 (like Android), a light tick per degree
+                        if value.translation == .zero { SleepDial.prepare() }
+                        let newValue = SleepDial.next(from: progress, finger: value.location, center: center)
+                        let rounded = Int(newValue)
+                        if rounded != previousProgress {
+                            SleepDial.tick()
+                            previousProgress = rounded
                         }
-                        let roundedProgress = Int(newAngle)
-                        if roundedProgress != previousProgress {
-                            simpleSuccess()
-                            previousProgress = roundedProgress
-                        }
-                        progress = newAngle
+                        progress = newValue
                     }
             )
         }
