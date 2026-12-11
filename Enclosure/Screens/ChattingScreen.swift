@@ -22,6 +22,7 @@ struct ChattingScreen: View {
     let contact: UserActiveContactModel
     
     @State private var messageText: String = ""
+    @State private var editingMessageId: String? = nil   // "Edit": Send changes this message instead
     @FocusState private var isMessageFieldFocused: Bool
     @State private var showEmojiPicker: Bool = false
     @State private var showGalleryPicker: Bool = false
@@ -404,6 +405,13 @@ struct ChattingScreen: View {
                         // Open ShowImageScreen for single image
                         selectedImageForShow = imageModel
                         navigateToShowImageScreen = true
+                    },
+                    onEdit: {
+                        showLongPressDialog = false
+                        longPressedMessage = nil
+                        editingMessageId = message.id
+                        messageText = message.message
+                        Constant.showToast(message: "Editing message")
                     }
                 )
             }
@@ -3430,6 +3438,7 @@ struct ChattingScreen: View {
                 if changed.contains(m.id) {
                     messages[i].emojiModel = m.emojiModel
                     messages[i].emojiCount = m.emojiCount
+                    if m.edited { messages[i].message = m.message; messages[i].edited = true }
                 }
             } else if !removed.contains(m.id) {
                 handleNewMessage(m)
@@ -3506,7 +3515,7 @@ struct ChattingScreen: View {
             }
             
             // Create ChatMessage (matching Android messageModel constructor)
-            return ChatMessage(
+            var parsed = ChatMessage(
                 id: messageId,
                 uid: uid,
                 message: message,
@@ -3544,6 +3553,8 @@ struct ChattingScreen: View {
                 selectionBunch: selectionBunch,
                 receiverLoader: receiverLoader
             )
+            parsed.edited = (dict["edited"] as? String) == "1"
+            return parsed
         } catch {
             print("🚫 [parseMessageFromDict] Error parsing message: \(error.localizedDescription)")
             return nil
@@ -4503,6 +4514,19 @@ struct ChattingScreen: View {
     }
     
     // MARK: - Send Button Handler (matching Android sendGrp.setOnClickListener)
+    /// Sends an edit of my text message: this phone, the open chat, and the other phone (inbox kind "edit", E2E).
+    private func finishEdit(_ id: String, _ text: String) {
+        editingMessageId = nil
+        messageText = ""
+        if let i = messages.firstIndex(where: { $0.id == id }) {
+            if messages[i].message == text { return }
+            messages[i].message = text
+            messages[i].edited = true
+        }
+        LocalMessageStore.shared.editText(chatUid: contact.uid, modelId: id, text: text)
+        InboxClient.shared.sendEvent(to: contact.uid, kind: "edit", body: ["modelId": id, "message": text])
+    }
+
     private func handleSendButtonClick() {
         print("DIALOGUE_DEBUG: === SEND BUTTON CLICKED ===")
         
@@ -4523,6 +4547,7 @@ struct ChattingScreen: View {
         // Normal message send
         let message = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { return }
+        if let id = editingMessageId { finishEdit(id, message); return }   // "Edit": change the message, send nothing new
         
         // Capture values needed in the closure
         let receiverUid = contact.uid
@@ -6228,6 +6253,8 @@ struct ChatMessage: Identifiable, Codable {
     var linkDescription: String?
     var linkImageUrl: String?
     var favIconUrl: String?
+    /// The sender edited it (kind "edit"); the bubble shows "Edited". Not in CodingKeys: kept in the body dict.
+    var edited: Bool = false
     
     // Initializer with all parameters (matching Android constructor)
     init(
@@ -12987,11 +13014,11 @@ struct MessageBubbleView: View {
         HStack(spacing: 6) {
             if isSentByMe {
                 progressIndicatorView(isSender: true)
-                Text(message.time)
+                Text(message.edited ? "Edited  \(message.time)" : message.time)
                     .font(.custom("Inter18pt-Regular", size: 10))
                     .foregroundColor(Color("gray3"))
             } else {
-                Text(message.time)
+                Text(message.edited ? "Edited  \(message.time)" : message.time)
                     .font(.custom("Inter18pt-Regular", size: 10))
                     .foregroundColor(Color("gray3"))
                 progressIndicatorView(isSender: false)
@@ -17214,6 +17241,7 @@ struct MessageLongPressDialog: View {
     let onDelete: () -> Void
     let onMultiSelect: () -> Void
     let onImageTap: ((SelectionBunchModel) -> Void)? // Callback for single image tap to open ShowImageScreen
+    var onEdit: (() -> Void)? = nil   // own text, up to 15 minutes after sending (like WhatsApp)
     
     @Environment(\.colorScheme) private var colorScheme
     
@@ -17519,11 +17547,11 @@ struct MessageLongPressDialog: View {
         HStack(spacing: 6) {
             if isSentByMe {
                 progressIndicatorPreviewView(isSender: true)
-                Text(message.time)
+                Text(message.edited ? "Edited  \(message.time)" : message.time)
                     .font(.custom("Inter18pt-Regular", size: 10))
                                             .foregroundColor(Color("gray3"))
             } else {
-                Text(message.time)
+                Text(message.edited ? "Edited  \(message.time)" : message.time)
                     .font(.custom("Inter18pt-Regular", size: 10))
                     .foregroundColor(Color("gray3"))
                 progressIndicatorPreviewView(isSender: false)
@@ -18446,6 +18474,34 @@ struct MessageLongPressDialog: View {
                                     .frame(height: 0.5)
                                     .padding(.top, 6)
                                     .opacity(0) // invisible
+
+                                // Edit: own text messages, up to 15 minutes after sending
+                                if isSentByMe, let onEdit = onEdit, message.dataType == Constant.Text, !message.message.isEmpty,
+                                   Date().timeIntervalSince1970 - (message.timestamp > 1e12 ? message.timestamp / 1000 : message.timestamp) < 15 * 60 {
+                                    Button(action: { isPresented = false; onEdit() }) {
+                                        HStack(spacing: 0) {
+                                            Text("Edit")
+                                                .font(.custom("Inter18pt-Regular", size: 16))
+                                                .fontWeight(.bold)
+                                                .foregroundColor(Color("TextColor"))
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.leading, 15)
+                                            HStack {
+                                                Spacer()
+                                                Image(systemName: "pencil")
+                                                    .font(.system(size: 19))
+                                                    .foregroundColor(Color("gray3"))
+                                                    .padding(.trailing, 15)
+                                            }
+                                            .frame(maxWidth: .infinity)
+                                        }
+                                        .frame(minHeight: 36)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.top, 6)
+                                        .padding(.bottom, 8)
+                                    }
+                                    .buttonStyle(DialogButtonStyle())
+                                }
 
                                 // Report (App Store 1.2): other people's messages only
                                 if !isSentByMe && ReportManager.canReport(message.uid) {

@@ -59,6 +59,23 @@ final class LocalMessageStore {
         }
     }
 
+    /// A text message was edited (kind "edit"): new text, marked "edited". Returns whether it was found.
+    @discardableResult
+    func editText(chatUid: String, modelId: String, text: String) -> Bool {
+        return queue.sync {
+            var body: [String: Any]?
+            query("SELECT body FROM messages WHERE chat_uid=? AND model_id=?", [chatUid, modelId]) { stmt in
+                if let c = sqlite3_column_text(stmt, 0) { body = Self.dict(String(cString: c)) }
+            }
+            guard var b = body else { return false }
+            b["message"] = text
+            b["edited"] = "1"
+            guard let json = Self.json(b) else { return false }
+            run("UPDATE messages SET body=? WHERE chat_uid=? AND model_id=?", [json, chatUid, modelId])
+            return true
+        }
+    }
+
     /// Replace one message's reactions. Returns false if we don't have that message.
     @discardableResult
     func setReactions(chatUid: String, modelId: String, emojiModel: [[String: String]], emojiCount: String) -> Bool {

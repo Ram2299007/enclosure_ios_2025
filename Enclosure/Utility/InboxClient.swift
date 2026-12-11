@@ -257,6 +257,12 @@ final class InboxClient {
                                       emojiCount: body["emojiCount"] as? String ?? "") {
                     chats.insert(from); changed.insert(mid)
                 }
+            case "edit":
+                // the sender edited a text message (end-to-end encrypted like the message itself)
+                let mid = body["modelId"] as? String ?? "", text = body["message"] as? String ?? ""
+                if !mid.isEmpty, !text.isEmpty, store.editText(chatUid: from, modelId: mid, text: text) {
+                    chats.insert(from); changed.insert(mid)
+                }
             case "retry":
                 // #18b-2: the receiver couldn't decrypt our message; seal it again once.
                 let mid = body["modelId"] as? String ?? ""
