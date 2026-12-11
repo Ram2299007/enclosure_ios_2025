@@ -53,6 +53,8 @@ struct ContentView: View {
                         .frame(width: 110, height: 110)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
+                    // Hidden for now, to come later: set showsSplashBrand = true and un-hide it in Launch Screen.storyboard
+                    if Self.showsSplashBrand {
                     VStack {
                         Spacer()
                         Image("splash_branding")
@@ -60,6 +62,7 @@ struct ContentView: View {
                             .scaledToFit()
                             .frame(width: 200, height: 80)
                             .padding(.bottom, 24)
+                    }
                     }
                 }
                 .navigationDestination(isPresented: $isNavigating) {
@@ -109,6 +112,9 @@ struct ContentView: View {
         }
     }
     
+    /// "from Rollspell.com" under the logo (like WhatsApp's "from Meta"): off for now.
+    static let showsSplashBrand = false
+
     // Setup splash screen logo based on theme color (matching Android and MainActivityOld)
     private func setupSplashScreen() {
         let themeColor = Constant.themeColor

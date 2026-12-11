@@ -19,7 +19,7 @@
                             <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="ec_modern" translatesAutoresizingMaskIntoConstraints="NO" id="Lg0-Lo-g01">
                                 <rect key="frame" x="141.66666666666666" y="371" width="110" height="110"/>
                             </imageView>
-                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="splash_branding" translatesAutoresizingMaskIntoConstraints="NO" id="Br4-Nd-g02">
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" hidden="YES" image="splash_branding" translatesAutoresizingMaskIntoConstraints="NO" id="Br4-Nd-g02">
                                 <rect key="frame" x="96.666666666666671" y="714" width="200" height="80"/>
                             </imageView>
                         </subviews>
