@@ -7,6 +7,7 @@
 
 import UIKit
 import UniformTypeIdentifiers
+import ImageIO
 
 // @objc annotation required for NSExtensionPrincipalClass to work correctly
 @objc(ShareViewController)
@@ -180,6 +181,11 @@ class ShareViewController: UIViewController {
         var hasContacts = false
         
         let group = DispatchGroup()
+        // Attachments load on several threads at once: results go through this lock, and photos keep the order
+        // in which they were picked (slot = attachment position).
+        let resultLock = NSLock()
+        var imageSlots: [(Int, String)] = []
+        var attachmentPosition = 0
         
         // Count total attachments and extract text
         var hasAttachments = false
@@ -250,6 +256,8 @@ class ShareViewController: UIViewController {
             if let attachments = item.attachments {
                 for attachment in attachments {
                     group.enter()
+                    let position = attachmentPosition
+                    attachmentPosition += 1
                     
                     // Handle URL attachments (YouTube links, web URLs, etc.)
                     if attachment.hasItemConformingToTypeIdentifier(UTType.url.identifier) ||
@@ -322,35 +330,18 @@ class ShareViewController: UIViewController {
                     } else if attachment.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                         attachment.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { [weak self] (data, error) in
                             defer { group.leave() }
-                            
-                            if let url = data as? URL {
-                                // Copy image to permanent location (app's documents directory)
-                                // The original URL might be in a temporary location that gets cleaned up
-                                if let copiedUrl = self?.copyImageToPermanentLocation(sourceUrl: url) {
-                                    imageUrls.append(copiedUrl.path)
-                                    hasImages = true
-                                    NSLog("📤 [ShareExtension] Image copied to permanent location: \(copiedUrl.path)")
-                                } else {
-                                    // Fallback: try to use original URL with security-scoped access
-                                    let _ = url.startAccessingSecurityScopedResource()
-                                    defer { url.stopAccessingSecurityScopedResource() }
-                                    if FileManager.default.fileExists(atPath: url.path) {
-                                imageUrls.append(url.path)
-                                        hasImages = true
-                                        NSLog("📤 [ShareExtension] Using original image URL: \(url.path)")
-                                    } else {
-                                        NSLog("🚫 [ShareExtension] Image file does not exist at: \(url.path)")
-                                    }
-                                }
-                                self?.processedCount += 1
-                            } else if let imageData = data as? Data {
-                                if let tempUrl = self?.saveToTemp(data: imageData, extension: "jpg") {
-                                    imageUrls.append(tempUrl.path)
-                                    hasImages = true
-                                    NSLog("📤 [ShareExtension] Image saved from data to: \(tempUrl.path)")
-                                }
-                                self?.processedCount += 1
+                            // A file, raw bytes, or a UIImage (screenshots and photo editors send that one): all become
+                            // an upright JPEG of at most 2048 px in the app group, so the app sends the same thing every time.
+                            let path = self?.storeSharedImage(data)
+                            resultLock.lock()
+                            if let path = path {
+                                imageSlots.append((position, path))
+                                hasImages = true
+                            } else {
+                                NSLog("🚫 [ShareExtension] Could not read shared image #\(position): \(error?.localizedDescription ?? "unknown type")")
                             }
+                            self?.processedCount += 1
+                            resultLock.unlock()
                         }
                     } else if attachment.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
                         attachment.loadItem(forTypeIdentifier: UTType.movie.identifier, options: nil) { [weak self] (data, error) in
@@ -360,7 +351,7 @@ class ShareViewController: UIViewController {
                                 // Copy video to permanent location (app's documents directory)
                                 // The original URL might be in a temporary location that gets cleaned up
                                 if let copiedUrl = self?.copyVideoToPermanentLocation(sourceUrl: url) {
-                                    videoUrls.append(copiedUrl.path)
+                                    resultLock.lock(); videoUrls.append(copiedUrl.path); resultLock.unlock()
                                     hasVideos = true
                                     NSLog("📤 [ShareExtension] Video copied to permanent location: \(copiedUrl.path)")
                                 } else {
@@ -368,7 +359,7 @@ class ShareViewController: UIViewController {
                                     let _ = url.startAccessingSecurityScopedResource()
                                     defer { url.stopAccessingSecurityScopedResource() }
                                     if FileManager.default.fileExists(atPath: url.path) {
-                                videoUrls.append(url.path)
+                                resultLock.lock(); videoUrls.append(url.path); resultLock.unlock()
                                         hasVideos = true
                                         NSLog("📤 [ShareExtension] Using original video URL: \(url.path)")
                                     } else {
@@ -463,6 +454,7 @@ class ShareViewController: UIViewController {
             }
         } else {
             group.notify(queue: .main) { [weak self] in
+                imageUrls = imageSlots.sorted { $0.0 < $1.0 }.map { $0.1 }   // the order they were picked in
                 guard let self = self else {
                     NSLog("🚫 [ShareExtension] self is nil in group.notify")
                     return
@@ -774,6 +766,38 @@ class ShareViewController: UIViewController {
     }
     
     // Copy image to permanent location in app's documents directory
+    /// Stores a shared image as an upright JPEG (longest side at most 2048 px, quality 0.8) in the app group's
+    /// SharedImages folder and returns its path. Handles a file URL, raw image bytes (HEIC, PNG, ...) and UIImage.
+    /// ImageIO thumbnails keep memory low (share extensions are limited to about 120 MB).
+    func storeSharedImage(_ item: NSSecureCoding?) -> String? {
+        let maxSide = 2048
+        var cg: CGImage?
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: maxSide]
+        if let url = item as? URL {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let src = CGImageSourceCreateWithURL(url as CFURL, nil) { cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) }
+        } else if let data = item as? Data {
+            if let src = CGImageSourceCreateWithData(data as CFData, nil) { cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) }
+        } else if let image = item as? UIImage {
+            let longest = max(image.size.width * image.scale, image.size.height * image.scale)
+            let ratio = longest > CGFloat(maxSide) ? CGFloat(maxSide) / longest : 1
+            let size = CGSize(width: image.size.width * image.scale * ratio, height: image.size.height * image.scale * ratio)
+            let format = UIGraphicsImageRendererFormat(); format.scale = 1
+            cg = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }.cgImage
+        }
+        guard let image = cg,
+              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.enclosure.data") else { return nil }
+        let dir = container.appendingPathComponent("SharedImages", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let out = dir.appendingPathComponent(UUID().uuidString + ".jpg")
+        guard let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? out.path : nil
+    }
+
     func copyImageToPermanentLocation(sourceUrl: URL) -> URL? {
         return copyFileToPermanentLocation(sourceUrl: sourceUrl, subdirectory: "SharedImages", defaultExtension: "jpg")
     }

@@ -45,17 +45,21 @@ struct ContentView: View {
                             hideKeyboard()
                         }
                     
-                    // Centered Logo (matching Android SplashScreen)
+                    // Same places as the Launch Screen, so nothing moves when it hands over: the logo in the middle of
+                    // the whole screen, "from Rollspell" (like WhatsApp's "from Meta") 24 pt above the bottom safe area.
+                    Image(logoImageName)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 110, height: 110)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
                     VStack {
                         Spacer()
-                        
-                        // Theme-based logo (matching Launch Screen size: 110x110)
-                        Image(logoImageName)
+                        Image("splash_branding")
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 110, height: 110)
-                        
-                        Spacer()
+                            .frame(width: 200, height: 80)
+                            .padding(.bottom, 24)
                     }
                 }
                 .navigationDestination(isPresented: $isNavigating) {

@@ -522,133 +522,106 @@ struct ShareExternalDataContactScreen: View {
         }
     }
     
+    /// Photos shared from another app: like the chat's own gallery send (ChattingScreen.handleMultiImageSend) —
+    /// each photo becomes an upright JPEG once (scaledForUpload), then every person gets ONE message: a single photo,
+    /// or a bunch of 2+ in the order they were picked, with its size so the bubble doesn't jump.
     private func sendImagesToContacts(selectedContacts: [UserActiveContactModel], caption: String = "") {
         guard !sharedContent.imageUrls.isEmpty else {
             Constant.showToast(message: "No images to share")
-        isSharing = false
+            isSharing = false
             return
         }
-        
         let trimmedCaption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
-        let senderId = Constant.SenderIdMy
-        let userName = UserDefaults.standard.string(forKey: Constant.full_name) ?? ""
-        let micPhoto = UserDefaults.standard.string(forKey: Constant.profilePic) ?? ""
-        let userFTokenKey = UserDefaults.standard.string(forKey: Constant.FCM_TOKEN) ?? ""
-        
-        let timeFormatter = DateFormatter()
-        timeFormatter.dateFormat = "hh:mm a"
-        let currentTimeString = timeFormatter.string(from: Date())
-        
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        let currentDateString = dateFormatter.string(from: Date())
-        
-        let timestamp = Date().timeIntervalSince1970
-        
-        var totalMessages = 0
-        var completedMessages = 0
-        var failedMessages = 0
-        
-        // Send each image to each contact
-        // Only first image gets caption (matching Android/MultiDocumentPreviewDialog behavior)
-        for (contactIndex, contact) in selectedContacts.enumerated() {
-            for (imageIndex, imageUrl) in sharedContent.imageUrls.enumerated() {
-                totalMessages += 1
-                let modelId = UUID().uuidString
-                let fileName = "\(modelId).jpg"
-                
-                // Only first image gets caption (matching MultiDocumentPreviewDialog: index == 0)
-                let imageCaption = (imageIndex == 0) ? trimmedCaption : ""
-                
-                // Create message (matching Android sendMultiImages logic)
-                let chatMessage = ChatMessage(
-                    id: modelId,
-                    uid: senderId,
-                    message: "",
-                    time: currentTimeString,
-                    document: imageUrl.path, // Local file path
-                    dataType: Constant.img,
-                    fileExtension: "jpg",
-                    name: nil,
-                    phone: nil,
-                    micPhoto: micPhoto,
-                    miceTiming: nil,
-                    userName: userName,
-                    receiverId: contact.uid,
-                    replytextData: nil,
-                    replyKey: nil,
-                    replyType: nil,
-                    replyOldData: nil,
-                    replyCrtPostion: nil,
-                    forwaredKey: nil,
-                    groupName: nil,
-                    docSize: nil,
-                    fileName: fileName,
-                    thumbnail: nil,
-                    fileNameThumbnail: nil,
-                    caption: imageCaption.isEmpty ? nil : imageCaption,
-                    notification: 1,
-                    currentDate: currentDateString,
-                    emojiModel: nil,
-                    emojiCount: nil,
-                    timestamp: timestamp,
-                    imageWidth: nil,
-                    imageHeight: nil,
-                    aspectRatio: nil,
-                    selectionCount: sharedContent.imageUrls.count > 1 ? "\(sharedContent.imageUrls.count)" : nil,
-                    selectionBunch: nil,
-                    receiverLoader: 0,
-                    linkTitle: nil,
-                    linkDescription: nil,
-                    linkImageUrl: nil,
-                    favIconUrl: nil
-                )
-                
-                // Save image to local storage BEFORE upload (matching ChattingScreen)
-                // This prevents download icon from showing for sender
-                // The file is already local, so we can save it immediately
-                if let imageData = try? Data(contentsOf: imageUrl) {
-                    self.saveImageToLocalStorage(data: imageData, fileName: fileName)
+        let urls = sharedContent.imageUrls
+        DispatchQueue.global(qos: .userInitiated).async {
+            let photos: [SharedPhoto] = urls.compactMap { url in
+                autoreleasepool {
+                    guard let data = try? Data(contentsOf: url), let image = UIImage(data: data)?.scaledForUpload(),
+                          let jpeg = image.jpegData(compressionQuality: UIImage.uploadJPEGQuality), let cg = image.cgImage else { return nil }
+                    return SharedPhoto(data: jpeg, width: cg.width, height: cg.height)
                 }
-                
-                // Store in SQLite
-                DatabaseHelper.shared.insertPendingMessage(chatMessage)
-                
-                // Upload message
-                MessageUploadService.shared.uploadMessage(
-                    model: chatMessage,
-                    filePath: imageUrl.path,
-                    userFTokenKey: userFTokenKey
-                ) { success, errorMessage in
-                    if success {
-                        completedMessages += 1
-                        print("✅ [SHARE_IMAGE] Sent image \(imageIndex + 1)/\(sharedContent.imageUrls.count) to \(contact.fullName)")
-                    } else {
-                        failedMessages += 1
-                        print("🚫 [SHARE_IMAGE] Failed to send image \(imageIndex + 1) to \(contact.fullName): \(errorMessage ?? "Unknown error")")
-                    }
-                    
-                    // Check if all messages sent
-                    if completedMessages + failedMessages == totalMessages {
-                        DispatchQueue.main.async {
-                            self.isSharing = false
-                            
-                            // If sending to single contact, navigate to ChattingScreen
-                            if selectedContacts.count == 1, let firstContact = selectedContacts.first {
-                                self.dismiss()
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                    onNavigateToChat?(firstContact)
-                                }
-                            } else {
-                                self.dismiss()
-                            }
-                        }
-                    }
+            }
+            guard !photos.isEmpty else {
+                DispatchQueue.main.async {
+                    self.isSharing = false
+                    Constant.showToast(message: "Couldn't read these photos. Please try again.")
+                }
+                return
+            }
+            let group = DispatchGroup(), lock = NSLock()
+            var failed = 0
+            for contact in selectedContacts {
+                group.enter()
+                self.sendPhotoBunch(photos, caption: trimmedCaption, to: contact) { ok in
+                    if !ok { lock.lock(); failed += 1; lock.unlock() }
+                    group.leave()
+                }
+            }
+            group.notify(queue: .main) {
+                self.isSharing = false
+                if failed > 0 {
+                    Constant.showToast(message: failed == selectedContacts.count ? "Couldn't send the photos. Please try again."
+                                                                             : "Couldn't send to \(failed) of \(selectedContacts.count) people.")
+                }
+                self.dismiss()
+                if selectedContacts.count == 1, let first = selectedContacts.first, failed == 0 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { onNavigateToChat?(first) }
                 }
             }
         }
     }
-    
+
+    private struct SharedPhoto { let data: Data; let width: Int; let height: Int }
+
+    /// One message to one person: uploads the photos (encrypted media storage, kept until they have it), then sends.
+    private func sendPhotoBunch(_ photos: [SharedPhoto], caption: String, to contact: UserActiveContactModel, done: @escaping (Bool) -> Void) {
+        let senderId = Constant.SenderIdMy
+        let modelId = UUID().uuidString
+        let names = photos.indices.map { "\(modelId)_\($0).jpg" }
+        var links = [String?](repeating: nil, count: photos.count)
+        let group = DispatchGroup(), lock = NSLock()
+        for (i, photo) in photos.enumerated() {
+            saveImageToLocalStorage(data: photo.data, fileName: names[i])
+            group.enter()
+            let ref = MediaStorage.reference().child("\(Constant.CHAT)/\(senderId)_\(contact.uid)/\(names[i])")
+            let meta = MediaStorageMetadata()
+            meta.contentType = "image/jpeg"
+            meta.recipients = 1
+            ref.putData(photo.data, metadata: meta) { _, error in
+                guard error == nil else { group.leave(); return }
+                ref.downloadURL { url, _ in
+                    if let url = url { lock.lock(); links[i] = url.absoluteString; lock.unlock() }
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .global(qos: .userInitiated)) {
+            let sent = links.enumerated().compactMap { i, link in link.map { (i, $0) } }
+            guard let first = sent.first else { return done(false) }
+            let bunch = sent.map { SelectionBunchModel(imgUrl: $0.1, fileName: names[$0.0]) }
+            let p = photos[first.0]
+            let time = DateFormatter(); time.dateFormat = "hh:mm a"
+            let day = DateFormatter(); day.dateFormat = "yyyy-MM-dd"
+            let now = Date()
+            let message = ChatMessage(
+                id: modelId, uid: senderId, message: "", time: time.string(from: now), document: first.1,
+                dataType: Constant.img, fileExtension: "jpg", name: nil, phone: nil,
+                micPhoto: UserDefaults.standard.string(forKey: Constant.profilePic) ?? "", miceTiming: nil,
+                userName: UserDefaults.standard.string(forKey: Constant.full_name) ?? "", receiverId: contact.uid,
+                replytextData: nil, replyKey: nil, replyType: nil, replyOldData: nil, replyCrtPostion: nil, forwaredKey: nil,
+                groupName: nil, docSize: nil, fileName: names[first.0], thumbnail: nil, fileNameThumbnail: nil,
+                caption: caption.isEmpty ? nil : caption, notification: 1, currentDate: day.string(from: now),
+                emojiModel: [EmojiModel(name: "", emoji: "")], emojiCount: nil, timestamp: now.timeIntervalSince1970,
+                imageWidth: "\(p.width)", imageHeight: "\(p.height)",
+                aspectRatio: p.height > 0 ? String(format: "%.2f", Double(p.width) / Double(p.height)) : "",
+                selectionCount: "\(bunch.count)", selectionBunch: bunch.count >= 2 ? bunch : nil, receiverLoader: 0,
+                linkTitle: nil, linkDescription: nil, linkImageUrl: nil, favIconUrl: nil)
+            DatabaseHelper.shared.insertPendingMessage(message)
+            MessageUploadService.shared.uploadMessage(model: message, filePath: nil,
+                                                      userFTokenKey: UserDefaults.standard.string(forKey: Constant.FCM_TOKEN) ?? "") { ok, _ in done(ok) }
+        }
+    }
+
     private func sendVideosToContacts(selectedContacts: [UserActiveContactModel], caption: String = "") {
         guard !sharedContent.videoUrls.isEmpty else {
             Constant.showToast(message: "No videos to share")
