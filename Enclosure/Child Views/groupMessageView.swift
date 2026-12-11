@@ -575,13 +575,13 @@ struct GroupRowView: View {
                         }
                         
                         HStack(alignment: .center, spacing: 6) {
-                            if let icon = captionIcon {
+                            if let icon = captionIcon, ChatDrafts.preview(ChatDrafts.group(group.groupId)) == nil {
                                 Image(systemName: icon)
                                     .font(.system(size: 12))
                                     .foregroundColor(Color("gray"))
                             }
                             
-                            Text(group.lastMessage)
+                            (ChatDrafts.preview(ChatDrafts.group(group.groupId)) ?? Text(group.lastMessage))   // "Draft: …"
                                 .font(.custom("Inter18pt-Medium", size: 13))
                                 .foregroundColor(Color("gray"))
                                 .lineLimit(1)

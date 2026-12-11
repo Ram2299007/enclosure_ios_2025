@@ -840,6 +840,7 @@ struct ChattingScreen: View {
             
             // Fetch limit status (matching Android Webservice.get_individual_chatting)
             fetchIndividualChattingLimit(senderId: uid, receiverUid: receiverUid)
+            if messageText.isEmpty { messageText = ChatDrafts.get(ChatDrafts.user(contact.uid)) }   // the draft comes back
             
             // Fetch messages (matching Android fetchMessages)
             fetchMessages(receiverRoom: receiverRoom) {
@@ -847,6 +848,8 @@ struct ChattingScreen: View {
             }
         }
         .onDisappear {
+            // Draft: what is typed and not sent stays for next time (and the chat list shows "Draft: …")
+            ChatDrafts.save(ChatDrafts.user(contact.uid), messageText)
             // Remove Firebase listeners when leaving screen
             removeFirebaseListeners()
             

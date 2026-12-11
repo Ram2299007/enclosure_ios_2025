@@ -444,7 +444,7 @@ struct chatView: View {
         var body: some View {
             HStack(spacing: 3) { // drawablePadding="3dp" from Android XML (exact match)
                 // Image icon (if available) - matching Android drawable resources
-                if let imageName = captionContent.imageName {
+                if let imageName = captionContent.imageName, ChatDrafts.preview(ChatDrafts.user(chat.uid)) == nil {
                     Image(imageName)
                         .renderingMode(.template) // Required for tint color to work
                         .resizable()
@@ -453,8 +453,8 @@ struct chatView: View {
                         .foregroundColor(Color(red: 0x78/255.0, green: 0x78/255.0, blue: 0x7A/255.0)) // Exact Android tint color #78787A
                 }
                 
-                // Text
-                Text(captionContent.text)
+                // Text ("Draft: …" when something typed here was not sent)
+                (ChatDrafts.preview(ChatDrafts.user(chat.uid)) ?? Text(captionContent.text))
                     .font(.custom("Inter18pt-Medium", size: 13))
                     .foregroundColor(Color("gray3"))
                     .lineLimit(1) // singleLine="true" equivalent

@@ -496,6 +496,7 @@ struct GroupChattingScreen: View {
             }
         }
         .onAppear {
+            if messageText.isEmpty { messageText = ChatDrafts.get(ChatDrafts.group(group.groupId)) }   // the draft comes back
             // Load pending messages from SQLite first (matching Android loadPendingMessages on onResume)
             loadPendingGroupMessages()
             
@@ -506,6 +507,8 @@ struct GroupChattingScreen: View {
             }
         }
         .onDisappear {
+            // Draft: what is typed and not sent stays for next time (and the group list shows "Draft: …")
+            ChatDrafts.save(ChatDrafts.group(group.groupId), messageText)
             // Remove Firebase listeners when leaving screen
             removeFirebaseListeners()
         }
