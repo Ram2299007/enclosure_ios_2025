@@ -23,6 +23,8 @@ struct ChattingScreen: View {
     
     @State private var messageText: String = ""
     @State private var editingMessageId: String? = nil   // "Edit": Send changes this message instead
+    @State private var showStarredList = false
+    private var starredInChat: [ChatMessage] { messages.filter { StarredMessages.isStarred(chat: contact.uid, id: $0.id) } }
     @FocusState private var isMessageFieldFocused: Bool
     @State private var showEmojiPicker: Bool = false
     @State private var showGalleryPicker: Bool = false
@@ -366,54 +368,7 @@ struct ChattingScreen: View {
             
             // Long press dialog overlay - full screen
             if showLongPressDialog, let message = longPressedMessage {
-                MessageLongPressDialog(
-                    message: message,
-                    isSentByMe: message.uid == Constant.SenderIdMy,
-                    position: longPressPosition,
-                    contact: contact,
-                    isPresented: $showLongPressDialog,
-                    onReply: {
-                        showLongPressDialog = false
-                        longPressedMessage = nil
-                        handleHalfSwipeReply(message)
-                    },
-                    onForward: {
-                        showLongPressDialog = false
-                        longPressedMessage = nil
-                        selectedMessageIds = [message.id]
-                        selectedCount = 1
-                        openContactSelectionForForward()
-                    },
-                    onCopy: {
-                        showLongPressDialog = false
-                        longPressedMessage = nil
-                        UIPasteboard.general.string = message.message
-                        Constant.showToast(message: "Copied")
-                    },
-                    onDelete: {
-                        showLongPressDialog = false
-                        longPressedMessage = nil
-                        deleteMessage(message: message)
-                    },
-                    onMultiSelect: {
-                        showLongPressDialog = false
-                        longPressedMessage = nil
-                        enterMultiSelectMode()
-                        toggleMessageSelection(messageId: message.id)
-                    },
-                    onImageTap: { imageModel in
-                        // Open ShowImageScreen for single image
-                        selectedImageForShow = imageModel
-                        navigateToShowImageScreen = true
-                    },
-                    onEdit: {
-                        showLongPressDialog = false
-                        longPressedMessage = nil
-                        editingMessageId = message.id
-                        messageText = message.message
-                        Constant.showToast(message: "Editing message")
-                    }
-                )
+                longPressDialog(message)
             }
         }
         .sheet(isPresented: $showSafetyNumber) {
@@ -1015,6 +970,8 @@ struct ChattingScreen: View {
             // Main header card (always show normal header)
                 headerCardView
         }
+        // "Starred messages" from the chat menu (here, not on body: body is at the compiler's type-check limit)
+        .modifier(StarredListModifier(isPresented: $showStarredList, items: starredInChat, onPick: { scrollToTargetMessage(targetModelId: $0) }))
     }
     
     private var headerCardView: some View {
@@ -2575,6 +2532,26 @@ struct ChattingScreen: View {
                     }) {
                         HStack {
                             Text("For visible")
+                                .font(.custom("Inter18pt-Medium", size: 17))
+                                .foregroundColor(Color("TextColor"))
+                            Spacer()
+                        }
+                        .padding(.leading, 15)
+                        .padding(.vertical, 18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(MenuItemRippleStyle())
+
+                    // Starred messages (this chat): tap one to go to it
+                    Button(action: {
+                        withAnimation { showMenu = false }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            if starredInChat.isEmpty { Constant.showToast(message: "No starred messages") } else { showStarredList = true }
+                        }
+                    }) {
+                        HStack {
+                            Text("Starred messages")
                                 .font(.custom("Inter18pt-Medium", size: 17))
                                 .foregroundColor(Color("TextColor"))
                             Spacer()
@@ -4514,6 +4491,69 @@ struct ChattingScreen: View {
     }
     
     // MARK: - Send Button Handler (matching Android sendGrp.setOnClickListener)
+    /// The long-press menu of a message (its own function: body is at the compiler's type-check limit).
+    private func longPressDialog(_ message: ChatMessage) -> some View {
+        MessageLongPressDialog(
+            message: message,
+            isSentByMe: message.uid == Constant.SenderIdMy,
+            position: longPressPosition,
+            contact: contact,
+            isPresented: $showLongPressDialog,
+            onReply: {
+                showLongPressDialog = false
+                longPressedMessage = nil
+                handleHalfSwipeReply(message)
+            },
+            onForward: {
+                showLongPressDialog = false
+                longPressedMessage = nil
+                selectedMessageIds = [message.id]
+                selectedCount = 1
+                openContactSelectionForForward()
+            },
+            onCopy: {
+                showLongPressDialog = false
+                longPressedMessage = nil
+                UIPasteboard.general.string = message.message
+                Constant.showToast(message: "Copied")
+            },
+            onDelete: {
+                showLongPressDialog = false
+                longPressedMessage = nil
+                deleteMessage(message: message)
+            },
+            onMultiSelect: {
+                showLongPressDialog = false
+                longPressedMessage = nil
+                enterMultiSelectMode()
+                toggleMessageSelection(messageId: message.id)
+            },
+            onImageTap: { imageModel in
+                // Open ShowImageScreen for single image
+                selectedImageForShow = imageModel
+                navigateToShowImageScreen = true
+            },
+            onEdit: { beginEdit(message) },
+            onStar: { toggleStar(message) }
+        )
+    }
+
+    private func toggleStar(_ message: ChatMessage) {
+        showLongPressDialog = false
+        longPressedMessage = nil
+        let now = StarredMessages.toggle(chat: StarredMessages.chatOf(message), id: message.id)
+        Constant.showToast(message: now ? "Starred" : "Unstarred")
+        if let i = messages.firstIndex(where: { $0.id == message.id }) { messages[i] = messages[i] }   // redraw its ★
+    }
+
+    private func beginEdit(_ message: ChatMessage) {
+        showLongPressDialog = false
+        longPressedMessage = nil
+        editingMessageId = message.id
+        messageText = message.message
+        Constant.showToast(message: "Editing message")
+    }
+
     /// Sends an edit of my text message: this phone, the open chat, and the other phone (inbox kind "edit", E2E).
     private func finishEdit(_ id: String, _ text: String) {
         editingMessageId = nil
@@ -13014,11 +13054,11 @@ struct MessageBubbleView: View {
         HStack(spacing: 6) {
             if isSentByMe {
                 progressIndicatorView(isSender: true)
-                Text(message.edited ? "Edited  \(message.time)" : message.time)
+                Text((StarredMessages.isStarred(chat: StarredMessages.chatOf(message), id: message.id) ? "★ " : "") + (message.edited ? "Edited  \(message.time)" : message.time))
                     .font(.custom("Inter18pt-Regular", size: 10))
                     .foregroundColor(Color("gray3"))
             } else {
-                Text(message.edited ? "Edited  \(message.time)" : message.time)
+                Text((StarredMessages.isStarred(chat: StarredMessages.chatOf(message), id: message.id) ? "★ " : "") + (message.edited ? "Edited  \(message.time)" : message.time))
                     .font(.custom("Inter18pt-Regular", size: 10))
                     .foregroundColor(Color("gray3"))
                 progressIndicatorView(isSender: false)
@@ -14068,6 +14108,7 @@ struct MusicPlayerBottomSheet: View {
     @State private var isRotating: Bool = false
     @State private var waveData: [CGFloat] = []
     @State private var progress: CGFloat = 0.0
+    @State private var speed: Float = VoiceSpeed.current
     
     // Get theme color
     private var themeColor: Color {
@@ -14173,6 +14214,21 @@ struct MusicPlayerBottomSheet: View {
                         .font(.custom("Inter18pt-Medium", size: 13))
                         .foregroundColor(Color("TextColor").opacity(0.9))
                     
+                    Spacer()
+
+                    // 1x / 1.5x / 2x (VoiceSpeed), like WhatsApp
+                    Button(action: {
+                        speed = VoiceSpeed.next()
+                        if isPlaying { audioPlayer?.rate = speed }
+                    }) {
+                        Text(VoiceSpeed.label(speed))
+                            .font(.custom("Inter18pt-SemiBold", size: 12))
+                            .foregroundColor(Color("TextColor"))
+                            .padding(.horizontal, 9).padding(.vertical, 3)
+                            .background(Capsule().fill(Color("TextColor").opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+
                     Spacer()
                     
                     Text(formatTime(duration))
@@ -14354,6 +14410,7 @@ struct MusicPlayerBottomSheet: View {
         
         // Start playing
         audioPlayer?.play()
+        if speed != 1 { audioPlayer?.rate = speed }   // VoiceSpeed
         isPlaying = true
         isRotating = true
         
@@ -14382,6 +14439,7 @@ struct MusicPlayerBottomSheet: View {
             isRotating = false
         } else {
             player.play()
+            if speed != 1 { player.rate = speed }   // VoiceSpeed
             isPlaying = true
             isRotating = true
         }
@@ -17242,6 +17300,7 @@ struct MessageLongPressDialog: View {
     let onMultiSelect: () -> Void
     let onImageTap: ((SelectionBunchModel) -> Void)? // Callback for single image tap to open ShowImageScreen
     var onEdit: (() -> Void)? = nil   // own text, up to 15 minutes after sending (like WhatsApp)
+    var onStar: (() -> Void)? = nil   // Star / Unstar (StarredMessages)
     
     @Environment(\.colorScheme) private var colorScheme
     
@@ -17547,11 +17606,11 @@ struct MessageLongPressDialog: View {
         HStack(spacing: 6) {
             if isSentByMe {
                 progressIndicatorPreviewView(isSender: true)
-                Text(message.edited ? "Edited  \(message.time)" : message.time)
+                Text((StarredMessages.isStarred(chat: StarredMessages.chatOf(message), id: message.id) ? "★ " : "") + (message.edited ? "Edited  \(message.time)" : message.time))
                     .font(.custom("Inter18pt-Regular", size: 10))
                                             .foregroundColor(Color("gray3"))
             } else {
-                Text(message.edited ? "Edited  \(message.time)" : message.time)
+                Text((StarredMessages.isStarred(chat: StarredMessages.chatOf(message), id: message.id) ? "★ " : "") + (message.edited ? "Edited  \(message.time)" : message.time))
                     .font(.custom("Inter18pt-Regular", size: 10))
                     .foregroundColor(Color("gray3"))
                 progressIndicatorPreviewView(isSender: false)
@@ -18474,6 +18533,33 @@ struct MessageLongPressDialog: View {
                                     .frame(height: 0.5)
                                     .padding(.top, 6)
                                     .opacity(0) // invisible
+
+                                // Star / Unstar (any message)
+                                if let onStar = onStar {
+                                    let starred = StarredMessages.isStarred(chat: StarredMessages.chatOf(message), id: message.id)
+                                    Button(action: { isPresented = false; onStar() }) {
+                                        HStack(spacing: 0) {
+                                            Text(starred ? "Unstar" : "Star")
+                                                .font(.custom("Inter18pt-Regular", size: 16))
+                                                .fontWeight(.bold)
+                                                .foregroundColor(Color("TextColor"))
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.leading, 15)
+                                            HStack {
+                                                Spacer()
+                                                Image(systemName: starred ? "star.slash" : "star")
+                                                    .font(.system(size: 19))
+                                                    .foregroundColor(Color("gray3"))
+                                                    .padding(.trailing, 15)
+                                            }
+                                            .frame(maxWidth: .infinity)
+                                        }
+                                        .frame(minHeight: 36)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.top, 6)
+                                    }
+                                    .buttonStyle(DialogButtonStyle())
+                                }
 
                                 // Edit: own text messages, up to 15 minutes after sending
                                 if isSentByMe, let onEdit = onEdit, message.dataType == Constant.Text, !message.message.isEmpty,
@@ -19651,3 +19737,24 @@ struct BlockUserDialog: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isPresented)
     }
 } 
+
+/// "Starred messages" of a chat (chat menu): tap one to go to it.
+struct StarredListModifier: ViewModifier {
+    @Binding var isPresented: Bool
+    let items: [ChatMessage]
+    let onPick: (String) -> Void
+
+    private func line(_ m: ChatMessage) -> String {
+        let what = !m.message.isEmpty ? m.message : (m.caption ?? m.dataType)
+        return "★ " + String(what.prefix(50)) + "  ·  " + m.time
+    }
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Starred messages", isPresented: $isPresented, titleVisibility: .visible) {
+            ForEach(items.suffix(12), id: \.id) { m in
+                Button(line(m)) { onPick(m.id) }
+            }
+            Button("Close", role: .cancel) {}
+        }
+    }
+}
