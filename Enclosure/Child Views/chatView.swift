@@ -32,6 +32,7 @@ struct chatView: View {
     }
 
     @State private var showArchived = false   // "Archived" view (ChatPrefs)
+    @State private var chatPendingDelete: UserActiveContactModel? = nil   // "Delete chat?" from the menu
     @State private var prefsTick = 0          // redraw after a pin / mute / archive change
 
     private var filteredChatList: [UserActiveContactModel] {
@@ -83,7 +84,7 @@ struct chatView: View {
                 }
                 .listStyle(PlainListStyle())
                 .background(Color("background_color"))
-            } else if filteredChatList.isEmpty {
+            } else if filteredChatList.isEmpty && !(showArchived && trimmedSearchText.isEmpty) {
                 Text("No chats found")
                     .font(.custom("Inter18pt-Medium", size: 14))
                     .foregroundColor(Color("TextColor"))
@@ -96,29 +97,51 @@ struct chatView: View {
                 let _ = print("🟡 [chatView] Showing DATA state - \(filteredChatList.count) items (filtered from \(viewModel.chatList.count))")
                 ScrollView {
                     VStack(spacing: 0) {
-                        // "Archived (n)" above the chats, like WhatsApp; in the archived view it goes back
-                        if trimmedSearchText.isEmpty && (showArchived || ChatPrefs.archivedCount > 0) {
+                        // "Archived (n)" above the chats, like WhatsApp; the archived view has its own title and a back arrow
+                        if trimmedSearchText.isEmpty && showArchived {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 14) {
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.2)) { showArchived = false }
+                                        ChatPrefs.viewingArchived = false
+                                    } label: {
+                                        Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold))
+                                            .foregroundColor(Color("TextColor")).frame(width: 28, height: 28)
+                                    }
+                                    .buttonStyle(.plain)
+                                    Text("Archived").font(.custom("Inter18pt-SemiBold", size: 20)).foregroundColor(Color("TextColor"))
+                                    Spacer()
+                                }
+                                Text("These chats stay archived when new messages are received.")
+                                    .font(.custom("Inter18pt-Regular", size: 13)).foregroundColor(Color("gray3"))
+                                    .padding(.leading, 42)
+                            }
+                            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
+                            if filteredChatList.isEmpty {
+                                Text("No archived chats").font(.custom("Inter18pt-Medium", size: 14)).foregroundColor(Color("gray3")).padding(.top, 40)
+                            }
+                        } else if trimmedSearchText.isEmpty && ChatPrefs.archivedCount > 0 {
                             Button {
-                                withAnimation(.easeInOut(duration: 0.2)) { showArchived.toggle() }
-                                ChatPrefs.viewingArchived = showArchived
+                                withAnimation(.easeInOut(duration: 0.2)) { showArchived = true }
+                                ChatPrefs.viewingArchived = true
                             } label: {
-                                HStack(spacing: 20) {
-                                    Image(systemName: showArchived ? "chevron.left" : "archivebox")
+                                HStack(spacing: 0) {
+                                    Image(systemName: "archivebox")
                                         .font(.system(size: 18))
                                         .foregroundColor(Color("gray3"))
-                                        .frame(width: 24)
-                                    Text(showArchived ? "Archived chats" : "Archived")
-                                        .font(.custom("Inter18pt-Medium", size: 15))
+                                        .frame(width: 60)   // lines up with the avatars below
+                                    Text("Archived")
+                                        .font(.custom("Inter18pt-SemiBold", size: 15))
                                         .foregroundColor(Color("TextColor"))
+                                        .padding(.leading, 16)
                                     Spacer()
-                                    if !showArchived {
-                                        Text("\(ChatPrefs.archivedCount)")
-                                            .font(.custom("Inter18pt-Medium", size: 13))
-                                            .foregroundColor(Color("gray3"))
-                                    }
+                                    Text("\(ChatPrefs.archivedCount)")
+                                        .font(.custom("Inter18pt-SemiBold", size: 13))
+                                        .foregroundColor(Color(hex: Constant.themeColor))
+                                        .padding(.trailing, 18)
                                 }
-                                .padding(.horizontal, 24)
-                                .frame(height: 52)
+                                .padding(.leading, 16)
+                                .frame(height: 56)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -132,6 +155,7 @@ struct chatView: View {
                                     dialogPosition = position
                                     showLongPressDialog = true
                                 },
+                                onDelete: { chat in chatPendingDelete = chat },
                                 onProfileImageTap: { chat in
                                     // Navigate to UserInfoScreen when profile image is tapped
                                     selectedUserForInfo = (uid: chat.uid, name: chat.fullName)
@@ -146,7 +170,26 @@ struct chatView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onReceive(NotificationCenter.default.publisher(for: ChatPrefs.changed)) { _ in prefsTick += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: ChatPrefs.changed)) { _ in
+            prefsTick += 1
+            // last archived chat taken out → back to the chats, like WhatsApp
+            if showArchived && ChatPrefs.archivedCount == 0 {
+                withAnimation(.easeInOut(duration: 0.2)) { showArchived = false }
+                ChatPrefs.viewingArchived = false
+            }
+        }
+        .alert("Delete this chat?", isPresented: Binding(get: { chatPendingDelete != nil }, set: { if !$0 { chatPendingDelete = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let chat = chatPendingDelete {
+                    NotificationCenter.default.post(name: NSNotification.Name("DeleteChatImmediately"), object: nil, userInfo: ["uid": chat.uid])
+                    ApiService.delete_individual_user_chatting(uid: Constant.SenderIdMy, friendId: chat.uid) { _, _ in }
+                }
+                chatPendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { chatPendingDelete = nil }
+        } message: {
+            Text("Messages in this chat will be removed from this phone.")
+        }
         .onAppear {
             print("🟡 [chatView] onAppear - fetching chat list for uid: \(Constant.SenderIdMy)")
             viewModel.fetchChatList(uid: Constant.SenderIdMy)
@@ -238,6 +281,7 @@ struct chatView: View {
         var chat: UserActiveContactModel
         @Binding var selectedChatForNavigation: UserActiveContactModel?
         var onLongPress: (UserActiveContactModel, CGPoint) -> Void
+        var onDelete: (UserActiveContactModel) -> Void = { _ in }
         var onProfileImageTap: ((UserActiveContactModel) -> Void)? // Callback for profile image tap
         
         @State private var profileImageTapped = false // Track if profile image was tapped
@@ -329,12 +373,36 @@ struct chatView: View {
                     profileImageTapped = false
                 }
             }
-            .onLongPressGesture(minimumDuration: 0.5) {
-                let globalX = rowFrame.midX
-                let globalY = rowFrame.midY
-                print("🔵 Long press - Global: (\(globalX), \(globalY))")
-                onLongPress(chat, CGPoint(x: globalX, y: globalY))
+            // Long press: the native iOS menu, like WhatsApp (Pin, Mute ▸, Archive, Delete chat)
+            .contextMenu { chatMenu }
+        }
+
+        private var key: String { ChatPrefs.user(chat.uid) }
+
+        @ViewBuilder private var chatMenu: some View {
+            let pinned = ChatPrefs.isPinned(key)
+            Button {
+                if !ChatPrefs.setPinned(key, !pinned) { Constant.showToast(message: "You can only pin up to 3 chats") }
+                ChatPrefs.notify()
+            } label: { Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }
+            if ChatPrefs.isMuted(key) {
+                Button { ChatPrefs.unmute(key); ChatPrefs.notify() } label: { Label("Unmute", systemImage: "bell") }
+            } else {
+                Menu {
+                    Button("8 hours") { ChatPrefs.mute(key, seconds: 8 * 3600); ChatPrefs.notify() }
+                    Button("1 week") { ChatPrefs.mute(key, seconds: 7 * 24 * 3600); ChatPrefs.notify() }
+                    Button("Always") { ChatPrefs.mute(key, seconds: ChatPrefs.muteAlways); ChatPrefs.notify() }
+                } label: { Label("Mute", systemImage: "bell.slash") }
             }
+            if !OfficialAccount.is(chat.uid) {
+                let archived = ChatPrefs.viewingArchived
+                Button {
+                    ChatPrefs.setArchived(key, !archived)
+                    ChatPrefs.notify()
+                } label: { Label(archived ? "Unarchive" : "Archive", systemImage: archived ? "tray.and.arrow.up" : "archivebox") }
+            }
+            Divider()
+            Button(role: .destructive) { onDelete(chat) } label: { Label("Delete chat", systemImage: "trash") }
         }
     }
 

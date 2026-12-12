@@ -499,6 +499,13 @@ struct StoryBottomSheetView: View {
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { date in
             now = date
         }
+        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
+            uploadManager.fetchContactStories()   // new stories show up while the sheet is open
+            uploadManager.fetchMyStories()        // and views / likes on mine
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            uploadManager.fetchContactStories()
+        }
         .fullScreenCover(isPresented: $showPhotoPicker) {
             StoryPhotoPicker(
                 onPost: { assets, caption in

@@ -845,7 +845,7 @@
 				INFOPLIST_KEY_NSContactsUsageDescription = "This app requires access to your contacts to help you connect with your friends.\n";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "This app requires access to devices on your local network.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "This app requires location access even when running in the background.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "This app requires location access to provide better services.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Enclosure uses your location only when you choose to share it in a chat.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "This app requires microphone access for voice communication.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app requires access to your photo library to allow you to upload and share images.\n";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -893,7 +893,7 @@
 				INFOPLIST_KEY_NSContactsUsageDescription = "This app requires access to your contacts to help you connect with your friends.\n";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "This app requires access to devices on your local network.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "This app requires location access even when running in the background.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "This app requires location access to provide better services.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Enclosure uses your location only when you choose to share it in a chat.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "This app requires microphone access for voice communication.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app requires access to your photo library to allow you to upload and share images.\n";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

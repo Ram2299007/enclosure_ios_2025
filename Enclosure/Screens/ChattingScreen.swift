@@ -24,6 +24,7 @@ struct ChattingScreen: View {
     @State private var messageText: String = ""
     @State private var editingMessageId: String? = nil   // "Edit": Send changes this message instead
     @State private var showStarredList = false
+    @State private var pendingLocation: (text: String, accuracy: Int)? = nil   // "Send your current location?"
     private var starredInChat: [ChatMessage] { messages.filter { StarredMessages.isStarred(chat: contact.uid, id: $0.id) } }
     @FocusState private var isMessageFieldFocused: Bool
     @State private var showEmojiPicker: Bool = false
@@ -971,7 +972,16 @@ struct ChattingScreen: View {
                 headerCardView
         }
         // "Starred messages" from the chat menu (here, not on body: body is at the compiler's type-check limit)
-        .modifier(StarredListModifier(isPresented: $showStarredList, items: starredInChat, onPick: { scrollToTargetMessage(targetModelId: $0) }))
+        .modifier(StarredListModifier(isPresented: $showStarredList, items: starredInChat, peerName: contact.fullName, onPick: { scrollToTargetMessage(targetModelId: $0) }))
+        .alert("Send your current location?", isPresented: Binding(get: { pendingLocation != nil }, set: { if !$0 { pendingLocation = nil } })) {
+            Button("Send") {
+                if let text = pendingLocation?.text { messageText = text; handleSendButtonClick() }
+                pendingLocation = nil
+            }
+            Button("Cancel", role: .cancel) { pendingLocation = nil }
+        } message: {
+            Text("Accurate to about \(pendingLocation?.accuracy ?? 0) m")
+        }
     }
     
     private var headerCardView: some View {
@@ -1778,6 +1788,7 @@ struct ChattingScreen: View {
                                 }
                             }
                             .scaleEffect(sendButtonScale)
+                            .accessibilityIdentifier("chatSendButton")
                         }
                         .simultaneousGesture(
                             // Hold (not a tap) to record; 0.1 s turned ordinary taps into recordings.
@@ -1860,6 +1871,7 @@ struct ChattingScreen: View {
                             .foregroundColor(Color("chtbtncolor"))
                     }
                 }
+                .accessibilityIdentifier("chatAttachButton")
                 .padding(.leading, 5)
                 
                 // Message input field container - layout_weight="1"
@@ -2410,6 +2422,28 @@ struct ChattingScreen: View {
                             Text("Contact")
                                 .font(.custom("Inter18pt-Medium", size: 11))
                                 .foregroundColor(Color("chtbtncolor"))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 20)
+                                .fill(Color("circlebtnhover"))
+                        )
+                        .padding(5)
+                    }
+
+                    // Location button (LocationShare): my current location as a map link
+                    Button(action: { handleLocationButtonClick() }) {
+                        VStack(spacing: 5) {
+                            Image(systemName: "mappin.and.ellipse")
+                                .font(.system(size: 20))
+                                .frame(width: 24, height: 24)
+                                .foregroundColor(Color("chtbtncolor"))
+                            Text("Location")
+                                .font(.custom("Inter18pt-Medium", size: 11))
+                                .foregroundColor(Color("chtbtncolor"))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)   // six buttons in the row: the full word fits
                         }
                         .frame(maxWidth: .infinity)
                         .padding(5)
@@ -5059,6 +5093,20 @@ struct ChattingScreen: View {
     }
     
     // MARK: - Contact Button Handler (matching Android contact button click)
+    /// Location: find where I am, ask, then send it like a typed message (map link).
+    private func handleLocationButtonClick() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        isMessageFieldFocused = false
+        withAnimation { showGalleryPicker = false }
+        Constant.showToast(message: "Finding your location…")
+        LocationShare.shared.locate { result in
+            switch result {
+            case .success(let found): pendingLocation = found
+            case .failure(let error): Constant.showToast(message: error.localizedDescription)
+            }
+        }
+    }
+
     private func handleContactButtonClick() {
         print("ContactUpload: === CONTACT BUTTON CLICKED (Main) ===")
         
@@ -12344,7 +12392,7 @@ struct MessageBubbleView: View {
                                 // Caption text if present (matching Android caption display)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular)
                                             .foregroundColor(Color(hex: "#e7ebf4"))
@@ -12399,7 +12447,7 @@ struct MessageBubbleView: View {
                                 // Caption is left-aligned like receiver side
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular) // Android: textFontWeight="400"
                                             .foregroundColor(Color(hex: "#e7ebf4")) // Android: textColor="#e7ebf4"
@@ -12444,7 +12492,7 @@ struct MessageBubbleView: View {
                                 // Caption text if present (matching Android caption display)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular)
                                             .foregroundColor(Color(hex: "#e7ebf4"))
@@ -12486,7 +12534,7 @@ struct MessageBubbleView: View {
                                 // Caption text if present (matching Android caption display)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular)
                                             .foregroundColor(Color(hex: "#e7ebf4"))
@@ -12527,7 +12575,7 @@ struct MessageBubbleView: View {
                                 // Caption text if present (matching Android caption display)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular)
                                             .foregroundColor(Color(hex: "#e7ebf4"))
@@ -12570,7 +12618,7 @@ struct MessageBubbleView: View {
                                 // Caption text if present (matching Android caption display)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular)
                                             .foregroundColor(Color(hex: "#e7ebf4"))
@@ -12652,7 +12700,7 @@ struct MessageBubbleView: View {
                                             )
                                     } else {
                                         // Default text message styling for text_and_emoji and only_text
-                                        Text(content)
+                                        Text(OfficialAccount.linked(content, from: message.uid))   // official: @handle → Instagram
                                             .font(.custom("Inter18pt-Regular", size: 15)) // textSize="15sp", textFontWeight="200" (light)
                                             .fontWeight(.light) // textFontWeight="200" = Light weight
                                             .foregroundColor(Color(hex: "#e7ebf4")) // textColor="#e7ebf4"
@@ -12733,7 +12781,7 @@ struct MessageBubbleView: View {
                                 // Caption text if present (matching Android caption display)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular)
                                             .foregroundColor(Color("TextColor"))
@@ -12786,7 +12834,7 @@ struct MessageBubbleView: View {
                                 // Android: Text is left-aligned (default alignment for receiver)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular) // Android: textFontWeight="400"
                                             .foregroundColor(Color("TextColor")) // Android: style="@style/TextColor"
@@ -12828,7 +12876,7 @@ struct MessageBubbleView: View {
                                 // Caption text if present (matching Android caption display)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular)
                                             .foregroundColor(Color("TextColor"))
@@ -12867,7 +12915,7 @@ struct MessageBubbleView: View {
                                 // Caption text if present (matching Android caption display)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular)
                                             .foregroundColor(Color("TextColor"))
@@ -12905,7 +12953,7 @@ struct MessageBubbleView: View {
                                 // Caption text if present (matching Android caption display)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular)
                                             .foregroundColor(Color("TextColor"))
@@ -12945,7 +12993,7 @@ struct MessageBubbleView: View {
                                 // Caption text if present (matching Android caption display)
                                 if let caption = message.caption, !caption.isEmpty {
                                     HStack {
-                                        Text(caption)
+                                        Text(OfficialAccount.linked(caption, from: message.uid))
                                             .font(.custom("Inter18pt-Regular", size: 15))
                                             .fontWeight(.regular)
                                             .foregroundColor(Color("TextColor"))
@@ -13024,7 +13072,7 @@ struct MessageBubbleView: View {
                                             )
                                     } else {
                                         // Default text message styling for text_and_emoji and only_text
-                                        Text(content)
+                                        Text(OfficialAccount.linked(content, from: message.uid))   // official: @handle → Instagram
                                             .font(.custom("Inter18pt-Regular", size: 15)) // textSize="15sp" (matching Android)
                                             .fontWeight(.light) // textFontWeight="200" (matching Android)
                                             .foregroundColor(Color("TextColor"))
@@ -18562,7 +18610,7 @@ struct MessageLongPressDialog: View {
                                 }
 
                                 // Edit: own text messages, up to 15 minutes after sending
-                                if isSentByMe, let onEdit = onEdit, message.dataType == Constant.Text, !message.message.isEmpty,
+                                if isSentByMe, let onEdit = onEdit, message.dataType == Constant.Text, !message.message.isEmpty, !message.message.hasPrefix("📍"),
                                    Date().timeIntervalSince1970 - (message.timestamp > 1e12 ? message.timestamp / 1000 : message.timestamp) < 15 * 60 {
                                     Button(action: { isPresented = false; onEdit() }) {
                                         HStack(spacing: 0) {
@@ -19738,23 +19786,78 @@ struct BlockUserDialog: View {
     }
 } 
 
-/// "Starred messages" of a chat (chat menu): tap one to go to it.
+/// "Starred messages" of a chat (chat menu), like WhatsApp: a sheet of the starred messages, newest first;
+/// tap one to go to it in the chat.
 struct StarredListModifier: ViewModifier {
     @Binding var isPresented: Bool
     let items: [ChatMessage]
+    var peerName: String = ""
     let onPick: (String) -> Void
 
-    private func line(_ m: ChatMessage) -> String {
-        let what = !m.message.isEmpty ? m.message : (m.caption ?? m.dataType)
-        return "★ " + String(what.prefix(50)) + "  ·  " + m.time
-    }
-
     func body(content: Content) -> some View {
-        content.confirmationDialog("Starred messages", isPresented: $isPresented, titleVisibility: .visible) {
-            ForEach(items.suffix(12), id: \.id) { m in
-                Button(line(m)) { onPick(m.id) }
+        content.sheet(isPresented: $isPresented) {
+            NavigationStack {
+                List {
+                    ForEach(items.reversed(), id: \.id) { m in
+                        Button {
+                            isPresented = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onPick(m.id) }
+                        } label: { StarredRow(m: m, peerName: peerName) }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .listStyle(.plain)
+                .navigationTitle("Starred messages")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { isPresented = false } }
+                }
             }
-            Button("Close", role: .cancel) {}
+            .presentationDetents([.medium, .large])
         }
+    }
+}
+
+private struct StarredRow: View {
+    let m: ChatMessage
+    var peerName: String = ""
+    private var mine: Bool { m.uid == Constant.SenderIdMy }
+    /// "Today", "Yesterday" or "12 Dec 2026", like WhatsApp
+    private var day: String {
+        let raw = m.currentDate ?? ""
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
+        var parsed: Date?
+        for fmt in ["yyyy-MM-dd", "d MMMM yyyy", "d MMM yyyy", "dd-MM-yyyy", "dd/MM/yyyy"] where parsed == nil {
+            f.dateFormat = fmt; parsed = f.date(from: raw)
+        }
+        guard let d = parsed else { return raw }
+        if Calendar.current.isDateInToday(d) { return "Today" }
+        if Calendar.current.isDateInYesterday(d) { return "Yesterday" }
+        let o = DateFormatter(); o.dateFormat = "d MMM yyyy"; return o.string(from: d)
+    }
+    private var what: String {
+        if !m.message.isEmpty { return m.message }
+        if let c = m.caption, !c.isEmpty { return c }
+        switch m.dataType { case Constant.img: return "📷 Photo"; case Constant.video: return "🎥 Video"
+        case Constant.voiceAudio: return "🎤 Voice message"; case Constant.doc: return "📄 Document"; default: return m.dataType }
+    }
+    var body: some View {
+        VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+            HStack {
+                Text(mine ? "You" : peerName).font(.custom("Inter18pt-SemiBold", size: 12)).foregroundColor(Color(hex: Constant.themeColor))
+                Spacer()
+                Text(day).font(.custom("Inter18pt-Regular", size: 11)).foregroundColor(Color("gray3"))
+            }
+            Text(what)
+                .font(.custom("Inter18pt-Regular", size: 15))
+                .foregroundColor(mine ? .white : Color("TextColor"))
+                .lineLimit(4)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 14).fill(mine ? Color(hex: Constant.themeColor) : Color("chattingMessageBox")))
+                .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+            Text("★ " + m.time).font(.custom("Inter18pt-Regular", size: 11)).foregroundColor(Color("gray3"))
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
     }
 }

@@ -591,7 +591,7 @@ struct whatsTheCode: View {
                     if granted {
                         showContactUploadConsent(doVerifyOTP)
                     } else {
-                        showPermissionAlert()
+                        doVerifyOTPSkipContacts()   // contacts are optional: log in without them
                     }
                 }
             }
@@ -601,10 +601,10 @@ struct whatsTheCode: View {
             showContactUploadConsent(doVerifyOTP)
 
         case .denied, .restricted:
-            // Permission denied, show alert to open settings
-            showPermissionAlert()
+            // Contacts are optional: log in without them (can be allowed later in Settings)
+            doVerifyOTPSkipContacts()
         @unknown default:
-            break
+            doVerifyOTPSkipContacts()
         }
     }
 

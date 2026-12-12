@@ -959,8 +959,9 @@ class ApiService {
 
 
     static func get_user_profile_images_EditProfile(uid: String, completion: @escaping (Bool, String, [GetUserProfileImagesModel]?) -> Void) {
-        let url = Constant.baseURL+"get_user_profile_images"
-        let parameters: [String: Any] = ["uid": uid]
+        let other = !Constant.SenderIdMy.isEmpty && uid != Constant.SenderIdMy   // someone else's: the viewer's version
+        let url = Constant.baseURL + (other ? "get_user_profile_images_100" : "get_user_profile_images")
+        let parameters: [String: Any] = other ? ["uid": uid, "viewer_uid": Constant.SenderIdMy] : ["uid": uid]
 
         EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()
@@ -1028,8 +1029,10 @@ class ApiService {
 
 
     static func get_profile_EditProfile(uid: String, completion: @escaping (Bool, String, [GetProfileModel]?) -> Void) {
-        let url = Constant.baseURL+"get_profile"
-        let parameters: [String: Any] = ["uid": uid]
+        // someone else's profile: the viewer's version (server allows get_profile only for yourself)
+        let other = !Constant.SenderIdMy.isEmpty && uid != Constant.SenderIdMy
+        let url = Constant.baseURL + (other ? "get_profile_100" : "get_profile")
+        let parameters: [String: Any] = other ? ["uid": uid, "viewer_uid": Constant.SenderIdMy] : ["uid": uid]
 
         EnclosureAF.request(url, method: .post, parameters: parameters, encoding: URLEncoding.default)
             .validate()

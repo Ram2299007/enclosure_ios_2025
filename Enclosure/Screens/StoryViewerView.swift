@@ -117,7 +117,7 @@ struct StoryViewerView: View {
                !story.caption.isEmpty {
                 VStack {
                     Spacer()
-                    StoryCaptionOverlay(caption: story.caption, isOwnStory: isOwnStory)
+                    StoryCaptionOverlay(caption: story.caption, isOwnStory: isOwnStory, ownerUid: ownerUid)
                         .id(currentIndex)   // reset expand state on story change
                         .padding(.bottom, isOwnStory ? 130 : 100)
                 }
@@ -764,13 +764,14 @@ struct StoryViewerView: View {
 struct StoryCaptionOverlay: View {
     let caption: String
     let isOwnStory: Bool
+    var ownerUid: String = ""   // Enclosure's stories: @powerfulnext / @Enclosureforworld open Instagram
 
     @State private var isExpanded = false
     @State private var isTruncated = false
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(caption)
+            Text(OfficialAccount.linked(caption, from: ownerUid))
                 .font(.custom("Inter18pt-SemiBold", size: 14))
                 .lineLimit(isExpanded ? nil : 3)
                 .multilineTextAlignment(.center)
@@ -1344,6 +1345,22 @@ struct StoryViewersSheet: View {
             }
 
             Spacer()
+
+            // Heart: like / unlike this reply (count below)
+            Button(action: { toggleReplyLike(reply: reply) }) {
+                VStack(spacing: 2) {
+                    Image(systemName: reply.isLiked ? "heart.fill" : "heart")
+                        .font(.system(size: 16))
+                        .foregroundColor(reply.isLiked ? Color(red: 0.88, green: 0.14, blue: 0.37) : .secondary)
+                    Text(reply.likesCount > 0 ? "\(reply.likesCount)" : " ")
+                        .font(.custom("Inter18pt-Regular", size: 11))
+                        .foregroundColor(.secondary)
+                }
+                .frame(width: 36)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .padding(.leading, isNested ? 8 : 14)
         .padding(.trailing, 14)

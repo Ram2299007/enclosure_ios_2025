@@ -169,12 +169,13 @@ struct UserInfoScreen: View {
             }
             .padding(.top, 15)
             
-            // Status images RecyclerView
+            // Status images RecyclerView (only real photos; none → hidden)
+            if !statusImages.isEmpty {
             HStack {
                 Spacer()
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 15) {
-                        ForEach(profileImages.reversed(), id: \.id) { imageData in
+                        ForEach(statusImages, id: \.id) { imageData in
                             ThemeBorderStatusImage(imageURL: imageData.photo)
                                 .onTapGesture {
                                     // Open ShowImageScreen for profile image
@@ -191,7 +192,13 @@ struct UserInfoScreen: View {
                 .fixedSize()
             }
             .padding(.top, 27)
+            }
         }
+    }
+
+    /// Status photos worth showing: no empty or default ("•••") pictures.
+    private var statusImages: [GetUserProfileImagesModel] {
+        profileImages.reversed().filter { let p = $0.photo.trimmingCharacters(in: .whitespaces); return !p.isEmpty && !p.hasSuffix("user_profile.png") }
     }
     
     // MARK: - Name and Phone Section
@@ -211,10 +218,21 @@ struct UserInfoScreen: View {
                     OfficialBadge(uid: recUserId, size: 20)
                 }
                 
-                // Phone
-                Text(OfficialAccount.is(recUserId) ? "Official account" : (profile?.mobile_no ?? "Mobile Number"))
-                    .font(.custom("Inter18pt-Medium", size: 15))
-                    .foregroundColor(Color("gray"))
+                // Phone (Enclosure: its Instagram, tap → Instagram)
+                if OfficialAccount.is(recUserId) {
+                    Button {
+                        if let url = OfficialAccount.instagramURL(OfficialAccount.instagram) { UIApplication.shared.open(url) }
+                    } label: {
+                        Text("@" + OfficialAccount.instagram)
+                            .font(.custom("Inter18pt-Medium", size: 15))
+                            .foregroundColor(Color(red: 0, green: 0.64, blue: 0.91))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(profile?.mobile_no ?? "Mobile Number")
+                        .font(.custom("Inter18pt-Medium", size: 15))
+                        .foregroundColor(Color("gray"))
+                }
             }
             Spacer()
         }
@@ -227,7 +245,7 @@ struct UserInfoScreen: View {
     // MARK: - Caption Section
     private var captionSection: some View {
         VStack {
-            Text(profile?.caption ?? "First Begin to believe\nthen believe to begin")
+            Text({ let c = profile?.caption ?? ""; return c.isEmpty ? "\" First Begin To Believe\n Then Believe To Begin \"\n\n- By Founder Enclosure" : c }())
                 .font(.custom("Inter18pt-Medium", size: 16))
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
