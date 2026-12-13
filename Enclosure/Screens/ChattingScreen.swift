@@ -4152,7 +4152,7 @@ struct ChattingScreen: View {
             if let ext = message.fileExtension, !ext.isEmpty { return ext }
             return "Document"
         default:
-            return message.message.isEmpty ? "Message" : message.message
+            return message.message.isEmpty ? "Message" : LocationBubble.label(message.message)   // "📍 Location"
         }
     }
     
@@ -11632,7 +11632,7 @@ struct ReplyView: View {
                                     
                                     // Reply preview text (matching Android msgreplyText)
                                     if let replyOldData = message.replyOldData, !replyOldData.isEmpty {
-                                        Text(replyOldData)
+                                        Text(LocationBubble.label(replyOldData))
                                             .font(.custom("Inter18pt-Regular", size: 14))
                                             .foregroundColor(Color(hex: "#78787A")) // textColor="#78787A"
                                             .lineLimit(1)
@@ -17543,6 +17543,20 @@ struct MessageLongPressDialog: View {
             // Main message content - hide if this is a reply message with text replyType
             // (matching MessageBubbleView shouldHideMainMessage logic)
             if !shouldHideMainMessage {
+                if let spot = LocationBubble.coordinate(messageContent) {
+                    // location message: the same map bubble as in the chat, not the raw link
+                    HStack {
+                        if isSentByMe { Spacer(minLength: 0) }
+                        if isSentByMe {
+                            LocationBubbleView(text: messageContent, coordinate: spot, textColor: Color(hex: "#e7ebf4"))
+                                .background(RoundedRectangle(cornerRadius: 20).fill(getSenderMessageBackgroundColor(colorScheme: colorScheme)))
+                        } else {
+                            LocationBubbleView(text: messageContent, coordinate: spot, textColor: Color("TextColor"))
+                                .background(getReceiverGlassBackground(cornerRadius: 20))
+                        }
+                        if !isSentByMe { Spacer(minLength: 0) }
+                    }
+                } else
                 // Check if message contains a URL (matching Android URLUtil.isValidUrl)
                 if let url = messageContent.extractURL(), url.isValidURL() {
                     // Show rich link preview (matching Android richLinkViewLyt)

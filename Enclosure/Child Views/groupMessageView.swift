@@ -581,7 +581,7 @@ struct GroupRowView: View {
                                     .foregroundColor(Color("gray"))
                             }
                             
-                            (ChatDrafts.preview(ChatDrafts.group(group.groupId)) ?? Text(group.lastMessage))   // "Draft: …"
+                            (ChatDrafts.preview(ChatDrafts.group(group.groupId)) ?? Text(LocationBubble.label(group.lastMessage)))   // "Draft: …"
                                 .font(.custom("Inter18pt-Medium", size: 13))
                                 .foregroundColor(Color("gray"))
                                 .lineLimit(1)
