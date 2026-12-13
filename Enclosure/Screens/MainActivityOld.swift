@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import UserNotifications
 
 struct MainActivityOld: View {
     @Environment(\.colorScheme) var colorScheme
@@ -1595,10 +1596,24 @@ struct MainActivityOld: View {
     }
     
     /// Request notification permission (custom dialog first, then system) every time until user accepts.
+    private static var notifAskedThisRun = false
+
     private func requestNotificationPermissionIfNeeded() {
-        AndroidStylePermissionManager.shared.requestPermissionWithDialogFromTopVC(for: .notifications) { granted in
-            if granted {
-                FirebaseManager.shared.requestNotificationPermissions()
+        // Not on every appear / app-active: at most once per app run and once per day (it was popping up "randomly")
+        guard !Self.notifAskedThisRun else { return }
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional { return }
+                let key = "notifPermissionAskedAt"
+                let now = Date().timeIntervalSince1970
+                guard !Self.notifAskedThisRun, now - UserDefaults.standard.double(forKey: key) > 24 * 60 * 60 else { return }
+                Self.notifAskedThisRun = true
+                UserDefaults.standard.set(now, forKey: key)
+                AndroidStylePermissionManager.shared.requestPermissionWithDialogFromTopVC(for: .notifications) { granted in
+                    if granted {
+                        FirebaseManager.shared.requestNotificationPermissions()
+                    }
+                }
             }
         }
     }

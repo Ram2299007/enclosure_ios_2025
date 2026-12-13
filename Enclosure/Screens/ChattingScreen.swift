@@ -973,14 +973,16 @@ struct ChattingScreen: View {
         }
         // "Starred messages" from the chat menu (here, not on body: body is at the compiler's type-check limit)
         .modifier(StarredListModifier(isPresented: $showStarredList, items: starredInChat, peerName: contact.fullName, onPick: { scrollToTargetMessage(targetModelId: $0) }))
-        .alert("Send your current location?", isPresented: Binding(get: { pendingLocation != nil }, set: { if !$0 { pendingLocation = nil } })) {
-            Button("Send") {
-                if let text = pendingLocation?.text { messageText = text; handleSendButtonClick() }
-                pendingLocation = nil
+        // Location panel like WhatsApp: live location or current location (LocationPanelView)
+        .sheet(isPresented: Binding(get: { pendingLocation != nil }, set: { if !$0 { pendingLocation = nil } })) {
+            if let found = pendingLocation {
+                LocationPanelView(text: found.text, accuracy: found.accuracy, onSendCurrent: {
+                    messageText = found.text
+                    pendingLocation = nil
+                    handleSendButtonClick()
+                }, onClose: { pendingLocation = nil })
+                .modifier(HalfSheet())
             }
-            Button("Cancel", role: .cancel) { pendingLocation = nil }
-        } message: {
-            Text("Accurate to about \(pendingLocation?.accuracy ?? 0) m")
         }
     }
     
@@ -12625,7 +12627,7 @@ struct MessageBubbleView: View {
                     } else {
                         // Sender text message (matching Android sendMessage TextView) - wrap content with maxWidth, gravity="end"
                         // Check if message contains a URL (matching Android URLUtil.isValidUrl)
-                        if let url = message.message.extractURL(), url.isValidURL() {
+                        if LocationBubble.coordinate(message.message) == nil, let url = message.message.extractURL(), url.isValidURL() {   // location → map (LocationBubble)
                             // Show rich link preview (matching Android richLinkViewLyt)
                             HStack {
                                 Spacer(minLength: 0) // Push content to end
@@ -12679,6 +12681,10 @@ struct MessageBubbleView: View {
                                                 showBackground ? RoundedRectangle(cornerRadius: 20)
                                                     .fill(getSenderMessageBackgroundColor()) : nil
                                             )
+                                    } else if let spot = LocationBubble.coordinate(content) {
+                                        // location message: small map with a pin (LocationBubble)
+                                        LocationBubbleView(text: content, coordinate: spot, textColor: Color(hex: "#e7ebf4"))
+                                            .background(RoundedRectangle(cornerRadius: 20).fill(getSenderMessageBackgroundColor()))
                                     } else {
                                         // Default text message styling for text_and_emoji and only_text
                                         Text(OfficialAccount.linked(content, from: message.uid))   // official: @handle → Instagram
@@ -13000,7 +13006,7 @@ struct MessageBubbleView: View {
                     } else {
                         // Receiver text message (matching Android recMessage TextView) - wrap content with maxWidth
                         // Check if message contains a URL (matching Android URLUtil.isValidUrl)
-                        if let url = message.message.extractURL(), url.isValidURL() {
+                        if LocationBubble.coordinate(message.message) == nil, let url = message.message.extractURL(), url.isValidURL() {   // location → map (LocationBubble)
                             // Show rich link preview (matching Android richLinkViewLyt)
                             HStack {
                                 ReceiverRichLinkView(
@@ -13051,6 +13057,10 @@ struct MessageBubbleView: View {
                                             .background(
                                                 showBackground ? getReceiverGlassBackground(cornerRadius: 20) : nil
                                             )
+                                    } else if let spot = LocationBubble.coordinate(content) {
+                                        // location message: small map with a pin (LocationBubble)
+                                        LocationBubbleView(text: content, coordinate: spot, textColor: Color("TextColor"))
+                                            .background(getReceiverGlassBackground(cornerRadius: 20))
                                     } else {
                                         // Default text message styling for text_and_emoji and only_text
                                         Text(OfficialAccount.linked(content, from: message.uid))   // official: @handle → Instagram
