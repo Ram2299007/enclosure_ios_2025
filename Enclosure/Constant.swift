@@ -70,7 +70,8 @@ struct Constant{
     static func formatNameWithYou(uid: String, fullName: String) -> String {
         // Check if UID matches current user OR name matches current user's name
         if uid == SenderIdMy || (!currentUserName.isEmpty && fullName == currentUserName) {
-            return "\(fullName) (You)"
+            // Your own profile name, not the name your own number has in your contacts (like Android)
+            return "\(currentUserName.isEmpty ? fullName : currentUserName) (You)"
         }
         return fullName
     }

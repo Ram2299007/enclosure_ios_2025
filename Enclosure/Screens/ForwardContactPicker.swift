@@ -262,18 +262,19 @@ struct ForwardContactPicker: View {
     // Display selected contact name (matching Android forwardnameAdapter logic)
     // Android format: "Name1 , Name2 , Name3" (with spaces around comma, last name without comma)
     private func displaySelectedContactName(contact: UserActiveContactModel, index: Int, total: Int) -> String {
+        let name = Constant.formatNameWithYou(uid: contact.uid, fullName: contact.fullName)
         if total == 1 {
-            return contact.fullName
+            return name
         } else if total > 1 {
             if index == total - 1 {
                 // Last item: just the name
-                return contact.fullName
+                return name
             } else {
                 // Not last: name + " , " (matching Android: model.getName()+" "+","+" ")
-                return contact.fullName + " , "
+                return name + " , "
             }
         }
-        return contact.fullName
+        return name
     }
     
     private func loadContacts() {
@@ -337,10 +338,11 @@ struct ForwardContactRowView: View {
     
     // Truncate name to 20 characters (matching Android)
     private var displayName: String {
-        if contact.fullName.count > 20 {
-            return String(contact.fullName.prefix(20)) + "..."
+        let name = Constant.formatNameWithYou(uid: contact.uid, fullName: contact.fullName)
+        if name.count > 20 {
+            return String(name.prefix(20)) + "..."
         }
-        return contact.fullName
+        return name
     }
     
     var body: some View {
