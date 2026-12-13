@@ -2318,13 +2318,10 @@ struct ChattingScreen: View {
                                 .scaledToFit()
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            
-                            Text("Camera")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
+                                .accessibilityLabel("Camera")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5) // outer inset like Android parent padding
+                        .padding(.vertical, 11) // icon only (no label)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover")) // gallary_bgcontent.xml
@@ -2343,13 +2340,10 @@ struct ChattingScreen: View {
                                 .scaledToFit()
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            
-                            Text("Photo")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
+                                .accessibilityLabel("Photo")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5)
+                        .padding(.vertical, 11)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover"))
@@ -2368,13 +2362,10 @@ struct ChattingScreen: View {
                                 .scaledToFit()
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            
-                            Text("Video")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
+                                .accessibilityLabel("Video")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5)
+                        .padding(.vertical, 11)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover"))
@@ -2393,13 +2384,10 @@ struct ChattingScreen: View {
                                 .scaledToFit()
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            
-                            Text("File")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
+                                .accessibilityLabel("File")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5)
+                        .padding(.vertical, 11)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover"))
@@ -2418,13 +2406,10 @@ struct ChattingScreen: View {
                                 .scaledToFit()
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            
-                            Text("Contact")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
+                                .accessibilityLabel("Contact")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5)
+                        .padding(.vertical, 11)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover"))
@@ -2439,14 +2424,10 @@ struct ChattingScreen: View {
                                 .font(.system(size: 20))
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            Text("Location")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)   // six buttons in the row: the full word fits
+                                .accessibilityLabel("Location")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5)
+                        .padding(.vertical, 11)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover"))

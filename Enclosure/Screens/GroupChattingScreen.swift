@@ -1297,13 +1297,10 @@ struct GroupChattingScreen: View {
                                 .scaledToFit()
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            
-                            Text("Camera")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
+                                .accessibilityLabel("Camera")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5) // outer inset like Android parent padding
+                        .padding(.vertical, 11) // icon only (no label)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover")) // gallary_bgcontent.xml
@@ -1322,13 +1319,10 @@ struct GroupChattingScreen: View {
                                 .scaledToFit()
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            
-                            Text("Photo")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
+                                .accessibilityLabel("Photo")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5)
+                        .padding(.vertical, 11)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover"))
@@ -1347,13 +1341,10 @@ struct GroupChattingScreen: View {
                                 .scaledToFit()
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            
-                            Text("Video")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
+                                .accessibilityLabel("Video")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5)
+                        .padding(.vertical, 11)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover"))
@@ -1372,13 +1363,10 @@ struct GroupChattingScreen: View {
                                 .scaledToFit()
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            
-                            Text("File")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
+                                .accessibilityLabel("File")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5)
+                        .padding(.vertical, 11)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover"))
@@ -1397,13 +1385,10 @@ struct GroupChattingScreen: View {
                                 .scaledToFit()
                                 .frame(width: 24, height: 24)
                                 .foregroundColor(Color("chtbtncolor"))
-                            
-                            Text("Contact")
-                                .font(.custom("Inter18pt-Medium", size: 11))
-                                .foregroundColor(Color("chtbtncolor"))
+                                .accessibilityLabel("Contact")
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(5)
+                        .padding(.vertical, 11)
                         .background(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(Color("circlebtnhover"))
