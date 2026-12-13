@@ -7,6 +7,8 @@ struct LocationPanelView: View {
     let text: String
     let accuracy: Int
     let onSendCurrent: () -> Void
+    /// "Share live location": minutes and the comment.
+    var onSendLive: ((Int, String) -> Void)? = nil
     let onClose: () -> Void
 
     static let liveChoices: [(minutes: Int, label: String)] = [(15, "15 minutes"), (60, "1 hour"), (480, "8 hours")]
@@ -71,8 +73,7 @@ struct LocationPanelView: View {
             TextField("Add comment…", text: $comment)
                 .textFieldStyle(.roundedBorder)
             Button {
-                // Live sharing needs the server part (start / update / stop); until then say so plainly.
-                note = "Live location (\(minutes) min) is coming in the next update"
+                if let onSendLive { onSendLive(minutes, comment) } else { note = "Live location can't be shared from here" }
             } label: {
                 Text("Send").font(.system(size: 16, weight: .bold)).foregroundColor(.white)
                     .frame(maxWidth: .infinity).frame(height: 48)

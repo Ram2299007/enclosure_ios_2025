@@ -1223,6 +1223,7 @@ struct MainActivityOld: View {
             
             // Request notification permission every time until user accepts (custom dialog first, then system)
             requestNotificationPermissionIfNeeded()
+            LiveLocationManager.shared.resume()   // a live location share that was running before the app closed
             
             // Fetch theme color from API (matching Android fetchThemeColor in Webservice.java)
             fetchThemeColorFromServer()

@@ -260,7 +260,9 @@ final class InboxClient {
             case "edit":
                 // the sender edited a text message (end-to-end encrypted like the message itself)
                 let mid = body["modelId"] as? String ?? "", text = body["message"] as? String ?? ""
-                if !mid.isEmpty, !text.isEmpty, store.editText(chatUid: from, modelId: mid, text: text) {
+                let live = (body["live"] as? Bool ?? false) && LocationBubble.isLive(text)   // live location moved / ended
+                if !mid.isEmpty, !text.isEmpty,
+                   live ? store.setLiveText(chatUid: from, modelId: mid, text: text) : store.editText(chatUid: from, modelId: mid, text: text) {
                     chats.insert(from); changed.insert(mid)
                 }
             case "retry":

@@ -980,6 +980,15 @@ struct ChattingScreen: View {
                     messageText = found.text
                     pendingLocation = nil
                     handleSendButtonClick()
+                }, onSendLive: { minutes, comment in
+                    // live location: sent like any message, then LiveLocationManager keeps it moving
+                    guard let here = LocationBubble.coordinate(found.text) else { return }
+                    let until = Int64(Date().timeIntervalSince1970 * 1000) + Int64(minutes) * 60_000
+                    let text = LocationBubble.liveText(here, until: until, comment: comment)
+                    LiveLocationManager.shared.prepare(text: text, chat: contact.uid, until: until, comment: comment, coordinate: here)
+                    messageText = text
+                    pendingLocation = nil
+                    handleSendButtonClick()
                 }, onClose: { pendingLocation = nil })
                 .modifier(HalfSheet())
             }
@@ -3433,6 +3442,7 @@ struct ChattingScreen: View {
                     messages[i].emojiModel = m.emojiModel
                     messages[i].emojiCount = m.emojiCount
                     if m.edited { messages[i].message = m.message; messages[i].edited = true }
+                    else if LocationBubble.isLive(m.message) { messages[i].message = m.message }   // live location moved / ended
                 }
             } else if !removed.contains(m.id) {
                 handleNewMessage(m)
@@ -4622,6 +4632,7 @@ struct ChattingScreen: View {
             do {
                 // Generate unique message ID
                 let modelId = UUID().uuidString
+                LiveLocationManager.shared.claim(text: message, modelId: modelId)   // live location: its message id
                 
                 // Get current time in "hh:mm a" format (matching Android)
                 let dateFormatter = DateFormatter()
@@ -12683,7 +12694,7 @@ struct MessageBubbleView: View {
                                             )
                                     } else if let spot = LocationBubble.coordinate(content) {
                                         // location message: small map with a pin (LocationBubble)
-                                        LocationBubbleView(text: content, coordinate: spot, textColor: Color(hex: "#e7ebf4"))
+                                        LocationBubbleView(text: content, coordinate: spot, textColor: Color(hex: "#e7ebf4"), modelId: message.id)
                                             .background(RoundedRectangle(cornerRadius: 20).fill(getSenderMessageBackgroundColor()))
                                     } else {
                                         // Default text message styling for text_and_emoji and only_text
