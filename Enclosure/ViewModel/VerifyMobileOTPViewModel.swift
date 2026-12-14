@@ -213,6 +213,7 @@ class VerifyMobileOTPViewModel: ObservableObject {
                             self.phone = phone
                             UserDefaults.standard.set(phone, forKey: Constant.PHONE_NUMBERKEY)
                             UserDefaults.standard.set(uid, forKey: Constant.UID_KEY)
+                            E2EKeys.clearPublished()   // new login: put our key on the server again
                             UserDefaults.standard.set(fcmToken, forKey: Constant.FCM_TOKEN)
                             UserDefaults.standard.set(sessionToken, forKey: "SESSION_TOKEN")
                             InboxClient.shared.start()   // #16: connect now that we have a session token

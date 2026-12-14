@@ -149,6 +149,7 @@ final class SocialAuth: NSObject, ObservableObject {
             d.set(phone, forKey: Constant.PHONE_NUMBERKEY)
             d.set(u["f_token"] as? String ?? "", forKey: Constant.FCM_TOKEN)
             d.set(session, forKey: "SESSION_TOKEN")
+            E2EKeys.clearPublished()   // new login: put our key on the server again
             d.set("2", forKey: Constant.DEVICE_TYPE_KEY)
             d.set(Constant.loggedInKey, forKey: Constant.loggedInKey)
             Self.isLinking = false

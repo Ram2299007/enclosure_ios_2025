@@ -169,6 +169,7 @@ final class InboxClient {
     }
 
     private var resendScheduled = false
+    private var republishedKey = false   // key put back on the server this run (stale key seen)
     private var askedRetry = Set<String>()   // #18b-2 (queue)
     private var resent = Set<String>()
 
@@ -235,8 +236,27 @@ final class InboxClient {
                 NSLog("🚫 [E2E] Dropped \(kind) \(id) from \(from): cannot decrypt")
                 // #18b-2: probably sealed for our old key (new phone / reinstall): ask the
                 // sender to seal it again for the key we have now.
+                let wrongKey = E2EKeys.sealedForOtherKey(body)
+                if wrongKey, kind != "msg", !republishedKey {
+                    // Not a message (edit, reaction...): nothing to ask again, but the server
+                    // still hands senders a stale key of ours: put ours back once.
+                    republishedKey = true
+                    NSLog("⚠️ [E2E] \(kind) \(id) was sealed for another key of ours: publishing our key again")
+                    E2EKeys.republishNow {}
+                }
                 if kind == "msg", askedRetry.insert(id).inserted {
-                    sendEvent(to: from, kind: "retry", body: ["modelId": id])
+                    let askAgain = { [weak self] in
+                        self?.sendEvent(to: from, kind: "retry", body: ["modelId": id])
+                    }
+                    if wrongKey {
+                        republishedKey = true
+                        // The server gave the sender a key that isn't ours (stale after another
+                        // login): put ours back first, then ask for the message again.
+                        NSLog("⚠️ [E2E] \(id) was sealed for another key of ours: publishing our key again")
+                        E2EKeys.republishNow { DispatchQueue.main.async { askAgain() } }
+                    } else {
+                        askAgain()
+                    }
                 }
                 ack.append(id)
                 continue

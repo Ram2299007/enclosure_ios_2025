@@ -9154,7 +9154,7 @@ struct SenderDocumentView: View {
                             .foregroundColor(Color(hex: "#e7ebf4")) // Android: textColor="#e7ebf4"
                             .padding(.top, 5) // Android: layout_marginTop="5dp"
                     }
-                    .frame(minWidth: 150) // Android: minWidth="150dp"
+                    .frame(width: 150) // fixed width: GeometryReader would fill the row; 150 + play button + padding fits the 250 bubble
                     .padding(.horizontal, 5) // Android: layout_marginHorizontal="5dp"
                     .frame(maxHeight: .infinity, alignment: .center) // Vertically center with play button
                 }
@@ -9985,7 +9985,7 @@ struct ReceiverDocumentView: View {
                             }
                         }
                         .frame(height: 5)
-                        .frame(minWidth: 150) // Android: minWidth="150dp"
+                        .frame(width: 150) // fixed width: GeometryReader would fill the row; 150 + play button + padding fits the 250 bubble
                         
                         // Timing text - matching Android miceTiming TextView
                         // Android: style="@style/TextColor", textSize="10sp", fontFamily="@font/inter", layout_gravity="start"
@@ -15438,7 +15438,7 @@ struct SenderVoiceAudioView: View {
                             .frame(maxWidth: .infinity, alignment: .leading) // Android: layout_gravity="start"
                             .padding(.top, 5) // Android: layout_marginTop="5dp"
                     }
-                    .frame (minWidth: 150) // Android: minWidth="150dp"
+                    .frame(width: 150) // fixed width: GeometryReader would fill the row; 150 + play button + padding fits the 250 bubble
                     .padding(.horizontal, 5) // Android: layout_marginHorizontal="5dp"
                     .frame(maxHeight: .infinity, alignment: .center) // Vertically center with play button
                 }
@@ -15687,7 +15687,7 @@ struct ReceiverVoiceAudioView: View {
                             .frame(maxWidth: .infinity, alignment: .leading) // Android: layout_gravity="start"
                             .padding(.top, 5) // Android: layout_marginTop="5dp"
                     }
-                    .frame(minWidth: 150) // Android: minWidth="150dp"
+                    .frame(width: 150) // fixed width: GeometryReader would fill the row; 150 + play button + padding fits the 250 bubble
                     .padding(.horizontal, 5) // Android: layout_marginHorizontal="5dp"
                     .frame(maxHeight: .infinity, alignment: .center) // Vertically center with play button
                 }

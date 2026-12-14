@@ -81,13 +81,34 @@ enum E2EKeys {
     static func myPublicKey() -> Data? { myPrivateKey()?.publicKey.rawRepresentation }
 
     /// Publishes this phone's public key if the server may not have it.
-    static func publishIfNeeded() {
+    static func publishIfNeeded() { publish(force: false, then: nil) }
+
+    /// Publishes the key now, even if this phone thinks the server already has it, then runs
+    /// `then`. Used when a message arrives sealed for some other key of ours: the server holds
+    /// a stale key (e.g. another phone logged in as us earlier, then we logged in here again),
+    /// so every sender would keep using the wrong one.
+    static func republishNow(then: @escaping () -> Void) { publish(force: true, then: then) }
+
+    /// Forget that the key was published (new login): the next connect publishes it again.
+    static func clearPublished() {
+        let d = UserDefaults.standard
+        for k in ["e2e_published_key_id", "e2e_published_uid", "e2e_published_at"] { d.removeObject(forKey: k) }
+    }
+
+    /// True if this envelope was sealed for a key that isn't this phone's key.
+    static func sealedForOtherKey(_ body: [String: Any]) -> Bool {
+        guard let env = body["e2e"] as? [String: Any], let rk = env["rk"] as? String, !rk.isEmpty,
+              let pub = myPublicKey() else { return false }
+        return rk != E2ECrypto.keyId(pub)
+    }
+
+    private static func publish(force: Bool, then: (() -> Void)?) {
         let uid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
-        guard !uid.isEmpty, !ApiAuth.token.isEmpty, let pub = myPublicKey() else { return }
+        guard !uid.isEmpty, !ApiAuth.token.isEmpty, let pub = myPublicKey() else { then?(); return }
         shared?.set(uid, forKey: "e2e_my_uid")
         let keyId = E2ECrypto.keyId(pub)
         let d = UserDefaults.standard
-        if d.string(forKey: "e2e_published_key_id") == keyId, d.string(forKey: "e2e_published_uid") == uid,
+        if !force, d.string(forKey: "e2e_published_key_id") == keyId, d.string(forKey: "e2e_published_uid") == uid,
            Date().timeIntervalSince1970 - d.double(forKey: "e2e_published_at") < publishEvery { return }
         var request = URLRequest(url: URL(string: base + "set_e2e_key")!, timeoutInterval: 15)
         request.httpMethod = "POST"
@@ -105,6 +126,7 @@ enum E2EKeys {
                 let code = (response as? HTTPURLResponse)?.statusCode ?? -1
                 NSLog("⚠️ [E2E] Publish failed: HTTP \(code) \(json?["message"] as? String ?? "")")
             }
+            then?()
         }.resume()
     }
 
