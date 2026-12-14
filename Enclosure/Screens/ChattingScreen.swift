@@ -2727,38 +2727,36 @@ struct ChattingScreen: View {
     /// Priority: contact.voipToken (from get_user_active_chat_list) →
     ///            RecentCallContactStore (populated when Calls tab opens) →
     ///            CallCacheManager SQLite cache.
-    private func resolveReceiverVoIPToken(uid: String) -> String {
+    /// The receiver's VoIP token, or "" (Android users have none). Asynchronous: the old
+    /// version waited on a semaphore on the main thread while the cache answered on the main
+    /// thread, which froze the app on every call to someone without a cached token.
+    private func resolveReceiverVoIPToken(uid: String, completion: @escaping (String) -> Void) {
         // 1️⃣ Direct from contact model — populated once backend returns voip_token
         if !contact.voipToken.isEmpty {
-            print("📞 [VOIP_RESOLVE] Using contact.voipToken for uid=\(uid)")
-            return contact.voipToken
+            completion(contact.voipToken)
+            return
         }
         // 2️⃣ RecentCallContactStore — fastest in-memory, populated when Calls tab is opened
         if let cached = RecentCallContactStore.shared.getContact(for: uid),
            !cached.voipToken.isEmpty {
-            print("📞 [VOIP_RESOLVE] Found VoIP token in RecentCallContactStore for uid=\(uid)")
-            return cached.voipToken
+            completion(cached.voipToken)
+            return
         }
         // 3️⃣ CallCacheManager SQLite — populated from get_calling_contact_list
-        var result = ""
-        let sema = DispatchSemaphore(value: 0)
         CallCacheManager.shared.fetchContacts { contacts in
-            if let match = contacts.first(where: { $0.uid == uid }), !match.voipToken.isEmpty {
-                result = match.voipToken
-                print("📞 [VOIP_RESOLVE] Found VoIP token in CallCacheManager for uid=\(uid)")
-            }
-            sema.signal()
+            let token = contacts.first(where: { $0.uid == uid && !$0.voipToken.isEmpty })?.voipToken ?? ""
+            DispatchQueue.main.async { completion(token) }
         }
-        sema.wait()
-        if result.isEmpty {
-            print("⚠️ [VOIP_RESOLVE] No VoIP token found for uid=\(uid) — open Calls tab once to cache it")
-        }
-        return result
     }
 
     private func startVoiceCallFromChat() {
         // Resolve receiver's VoIP token (needed for iOS → iOS CallKit push)
-        let receiverVoipToken = resolveReceiverVoIPToken(uid: contact.uid)
+        resolveReceiverVoIPToken(uid: contact.uid) { receiverVoipToken in
+            placeCallVoice(receiverVoipToken: receiverVoipToken)
+        }
+    }
+
+    private func placeCallVoice(receiverVoipToken: String) {
 
         RecentCallContactStore.shared.saveFromOutgoingCall(
             friendId: contact.uid,
@@ -2804,7 +2802,12 @@ struct ChattingScreen: View {
 
     private func startVideoCallFromChat() {
         // Resolve receiver's VoIP token (needed for iOS → iOS CallKit push)
-        let receiverVoipToken = resolveReceiverVoIPToken(uid: contact.uid)
+        resolveReceiverVoIPToken(uid: contact.uid) { receiverVoipToken in
+            placeCallVideo(receiverVoipToken: receiverVoipToken)
+        }
+    }
+
+    private func placeCallVideo(receiverVoipToken: String) {
 
         RecentCallContactStore.shared.saveFromOutgoingCall(
             friendId: contact.uid,
