@@ -184,6 +184,23 @@ final class DatabaseHelper {
         return result
     }
     
+    /// Chats (receiver uids) that still have 1:1 messages waiting to be sent.
+    func pendingReceivers() -> [String] {
+        queue.sync {
+            guard let db = self.db else { return [] }
+            var out: [String] = []
+            var st: OpaquePointer?
+            let q = "SELECT DISTINCT receiverUid FROM \(self.TABLE_NAME_PENDING) WHERE uploadStatus IN (0, 1) AND receiverUid IS NOT NULL AND receiverUid != '';"
+            if sqlite3_prepare_v2(db, q, -1, &st, nil) == SQLITE_OK {
+                while sqlite3_step(st) == SQLITE_ROW {
+                    if let c = sqlite3_column_text(st, 0) { out.append(String(cString: c)) }
+                }
+                sqlite3_finalize(st)
+            }
+            return out
+        }
+    }
+
     /// Get pending messages for a receiver (matching Android getPendingMessages)
     func getPendingMessages(receiverUid: String, completion: @escaping ([ChatMessage]) -> Void) {
         queue.async {

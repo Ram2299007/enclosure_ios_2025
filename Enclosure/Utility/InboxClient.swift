@@ -97,6 +97,11 @@ final class InboxClient {
                 self.startPing(t)
                 NSLog("✅ [Inbox] Connected")
                 E2EKeys.publishIfNeeded()   // #18: keep our public key on the server
+                PendingResender.resendAll()   // messages written offline that never reached the inbox
+                self.queue.asyncAfter(deadline: .now() + 70) { [weak self] in
+                    guard let self = self, t === self.task, self.isOpen else { return }
+                    PendingResender.resendAll()   // ones that were under a minute old just now
+                }
             }
         }
         receive(t)
