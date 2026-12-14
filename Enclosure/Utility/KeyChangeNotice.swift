@@ -9,7 +9,7 @@ enum KeyChangeNotice {
 
     /// Called for every key fetched from the server.
     static func seen(_ uid: String, keyId: String) {
-        guard !uid.isEmpty else { return }
+        guard !uid.isEmpty, uid != Constant.SenderIdMy else { return }   // own key: changes at every new login
         let d = defaults
         let known = d.string(forKey: "e2e_known_" + uid)
         if known == keyId { return }
@@ -20,7 +20,10 @@ enum KeyChangeNotice {
         }
     }
 
-    static func changed(_ uid: String) -> Bool { defaults.object(forKey: "e2e_changed_" + uid) != nil }
+    /// Never for your own "(You)" chat: your own key changes when you log in again.
+    static func changed(_ uid: String) -> Bool {
+        uid != Constant.SenderIdMy && defaults.object(forKey: "e2e_changed_" + uid) != nil
+    }
 
     static func clear(_ uid: String) { defaults.removeObject(forKey: "e2e_changed_" + uid) }
 

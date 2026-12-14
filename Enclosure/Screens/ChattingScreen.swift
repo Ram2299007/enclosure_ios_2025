@@ -1148,7 +1148,7 @@ struct ChattingScreen: View {
     private var selfQuoteCard: some View {
         HStack {
             Spacer(minLength: 0)
-            Text(ChatPrefs.selfQuote)
+            Text(selfQuoteText)
                 .font(.custom("Inter18pt-Regular", size: 15))
                 .foregroundColor(Color(hex: "#e7ebf4"))
                 .lineSpacing(4)
@@ -1162,6 +1162,18 @@ struct ChattingScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
+    }
+
+    /// The quote, with "@powerfulnext" as a link to the founder's Instagram (opens the Instagram app
+    /// if it is installed, else the browser).
+    private var selfQuoteText: AttributedString {
+        var text = AttributedString(ChatPrefs.selfQuote)
+        if let r = text.range(of: "@powerfulnext") {
+            text[r].link = URL(string: "https://www.instagram.com/powerfulnext/")
+            text[r].foregroundColor = Color(hex: "#4FC3F7")
+            text[r].underlineStyle = .single
+        }
+        return text
     }
 
     /// Same colour as your own (sent) message bubbles.
