@@ -11,6 +11,7 @@ struct ThemeView: View {
     @State private var isSubmitting = false
     @State private var isPremiumUnlocked = false
     @State private var showPayView = false
+    @State private var tutorialHere = false
     
     // Theme colors mapping (matching Android)
     private let themeColors: [(color: String, name: String, logoImage: String)] = [
@@ -84,10 +85,15 @@ struct ThemeView: View {
                 
                 // Bottom theme selector and submit button
                 bottomView
+                    .tutorialTarget("themeColors")
             }
         }
         .navigationTitle("Themes")
         .navigationBarTitleDisplayMode(.inline)
+        // live tutorial: "Next" goes on to the lock step; back starts this step again
+        .onReceive(LiveTutorial.shared.$stage) { st in if st == .lockMenu && tutorialHere { dismiss() } }
+        .onAppear { tutorialHere = LiveTutorial.shared.stage == .themeScreen }
+        .onDisappear { LiveTutorial.shared.themeScreenLeft() }
         .toolbarBackground(.hidden, for: .navigationBar)
         .background(NavigationGestureEnabler())
         .alert(alertTitle, isPresented: $showAlert) {

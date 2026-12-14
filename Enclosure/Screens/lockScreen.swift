@@ -10,6 +10,7 @@ struct LockScreenView: View {
     @State private var isPressed = false
     @State private var isPremiumUnlocked = false
     @State private var showPayView = false
+    @State private var tutorialHere = false
     @Environment(\.dismiss) var dismiss
     let dropdownOptions = ["0°", "90°", "180°", "360°"]
 
@@ -179,10 +180,14 @@ struct LockScreenView: View {
                             }
                         })
                 }
+                .tutorialTarget("lockSettings")
 
                 Spacer()
             }
         }
+        // live tutorial: "Next" goes on to the header step; back starts this step again
+        .onReceive(LiveTutorial.shared.$stage) { st in if st == .headerOpen && tutorialHere { dismiss() } }
+        .onDisappear { LiveTutorial.shared.lockScreenLeft() }
         .sheet(isPresented: $showPayView) {
             NavigationView { PayView() }
         }
@@ -190,6 +195,7 @@ struct LockScreenView: View {
             hideKeyboard()
         }
         .onAppear {
+            tutorialHere = LiveTutorial.shared.stage == .lockScreen
             prepareHaptics()
             checkPremiumStatus()       // instant local display
             syncPremiumFromServer()    // verify with server (cross-device accurate)

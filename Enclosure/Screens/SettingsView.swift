@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
     @State private var showAlert = false
     @State private var alertMessage = ""
     @State private var alertTitle = ""
@@ -112,6 +113,16 @@ struct SettingsView: View {
                 subtitle: "Privacy policy"
             ) {
                 handlePrivacyPolicy()
+            }
+
+            // Live tutorial again: back to the chats, where it starts
+            AndroidSettingsItem(
+                icon: "play.circle",
+                title: "App tutorial",
+                subtitle: "Theme, lock and header, step by step"
+            ) {
+                LiveTutorial.shared.restart()
+                dismiss()
             }
 
             // #12 Chat backup (password-protected file)

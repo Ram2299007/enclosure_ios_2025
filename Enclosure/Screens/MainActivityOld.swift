@@ -170,6 +170,7 @@ struct MainActivityOld: View {
             HStack {
                 Spacer()
                 Button(action: {
+                    LiveTutorial.shared.arrowTapped()
                     let wasExpanded = isVStackVisible
                     // Start from where the header is on screen right now (mid-animation too), so a
                     // quick open -> close reverses smoothly instead of jumping (the stored height
@@ -217,6 +218,7 @@ struct MainActivityOld: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(CircularRippleStyle())
+                .tutorialTarget("arrow")
                 .padding(.trailing, 16)
             }
         }
@@ -692,6 +694,7 @@ struct MainActivityOld: View {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     showMenu = true
                 }
+                LiveTutorial.shared.menuOpened()
             }) {
                 VStack(spacing: 3) {
                     Circle()
@@ -706,6 +709,7 @@ struct MainActivityOld: View {
                 }
                 .frame(width: 24, height: 24)
             }
+            .tutorialTarget("menu")
         }
         .padding(.trailing, 16)
     }
@@ -979,6 +983,9 @@ struct MainActivityOld: View {
             .navigationDestination(isPresented: $navigateToThemeView) {
                 ThemeView()
             }
+            .onChange(of: showMenu) { open in
+                if !open { LiveTutorial.shared.menuClosed() }
+            }
             .sheet(isPresented: $showStorySheet) {
                 StoryBottomSheetView()
                     .presentationDetents([.large])
@@ -1178,6 +1185,7 @@ struct MainActivityOld: View {
                 }
             }
         }
+        .overlay(LiveTutorialOverlay())   // live tutorial over the chats and the theme / lock screens
         .onAppear {
             showNetworkLoader = !networkMonitor.isConnected
             updateLogoBasedOnTheme()
@@ -2623,8 +2631,10 @@ struct UpperLayoutDialog: View {
                             .foregroundColor(bgRectTintColor) : nil
                     )
                     .cornerRadius(8)
+                    .tutorialTarget("lockRow")
                     .onTapGesture {
                         // Handle Sleep Lock tap - matching Android logic
+                        LiveTutorial.shared.sleepLockTapped()
                         selectedItem = "sleepLock"
                         
                         // Dismiss the dialog and navigate to lock screen
@@ -2673,8 +2683,10 @@ struct UpperLayoutDialog: View {
                             .foregroundColor(bgRectTintColor) : nil
                     )
                     .cornerRadius(8)
+                    .tutorialTarget("themesRow")
                     .onTapGesture {
                         // Handle Themes tap - matching Android logic
+                        LiveTutorial.shared.themesTapped()
                         selectedItem = "themes"
                         
                         // Dismiss the dialog and navigate to theme view
