@@ -50,10 +50,36 @@ enum ChatPrefs {
 
     /// The main list without archived chats (pinned first, latest pin first), or only the archived ones.
     static func arrange(_ chats: [UserActiveContactModel], archivedView: Bool) -> [UserActiveContactModel] {
+        let chats = archivedView ? chats : withSelfChat(chats)
         let shown = chats.filter { isArchived(user($0.uid)) == archivedView }
         if archivedView { return shown }
         let pinned = shown.filter { isPinned(user($0.uid)) }
             .sorted { d.double(forKey: "pin:" + user($0.uid)) > d.double(forKey: "pin:" + user($1.uid)) }
         return pinned + shown.filter { !isPinned(user($0.uid)) }
+    }
+
+    /// The quote at the top of your own "(You)" chat (app only, never a stored message).
+    static let selfQuote = "\u{201C}First begin to believe, then believe to begin.\u{201D}"
+
+    /// Your own "(You)" chat is always in the list, like the official Enclosure chat, even on a new
+    /// account that never wrote to itself. Until you do, its preview is the quote.
+    static func withSelfChat(_ chats: [UserActiveContactModel]) -> [UserActiveContactModel] {
+        let me = Constant.SenderIdMy
+        guard !chats.isEmpty, !me.isEmpty, me != "0", !chats.contains(where: { $0.uid == me }) else { return chats }
+        let ud = UserDefaults.standard
+        let selfChat = UserActiveContactModel(
+            photo: ud.string(forKey: Constant.profilePic) ?? "",
+            fullName: Constant.currentUserName,
+            mobileNo: ud.string(forKey: Constant.PHONE_NUMBERKEY) ?? "",
+            caption: "", uid: me, sentTime: "", dataType: Constant.Text, message: selfQuote,
+            fToken: ud.string(forKey: Constant.FCM_TOKEN) ?? "", notification: 0, msgLimit: 0,
+            deviceType: "2", messageId: "", createdAt: "", themeColor: Constant.themeColor)
+        return chats + [selfChat]
+    }
+
+    /// Chat list preview: your own chat with nothing in it yet shows the quote.
+    static func rowPreview(_ text: String, uid: String) -> String {
+        if uid == Constant.SenderIdMy && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return selfQuote }
+        return text
     }
 }

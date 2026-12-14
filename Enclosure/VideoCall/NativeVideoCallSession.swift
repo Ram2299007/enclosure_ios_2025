@@ -272,7 +272,19 @@ final class NativeVideoCallSession: ObservableObject {
 
     // MARK: - Cleanup
 
+    private var callRecorded = false
+
+    /// The call in the chat with this person (CallEvents): its length or "No answer".
+    fileprivate func recordCallInChat() {
+        guard !callRecorded else { return }
+        callRecorded = true
+        let state: CallEvents.State = isCallConnected ? .answered : (payload.isSender ? .noAnswer : .answered)
+        CallEvents.record(otherUid: payload.receiverId, roomId: roomId, video: true,
+                          outgoing: payload.isSender, state: state, seconds: Int(callDuration))
+    }
+
     fileprivate func performCleanup(removeRoom: Bool) {
+        recordCallInChat()
         // Send removeVideoCallNotification for missed calls (sender, not connected).
         // Same pattern as voice calls — only when call ended without connecting.
         if isCallEnded && payload.isSender && !isCallConnected {
@@ -324,6 +336,8 @@ final class NativeVideoCallSession: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             self.isCallConnected = true
+            CallEvents.record(otherUid: self.payload.receiverId, roomId: self.roomId, video: true,
+                              outgoing: self.payload.isSender, state: .ongoing, seconds: 0)
             self.stopRingtone()
             self.startCallTimer()
             NSLog("✅✅✅ [VideoSession] CALL CONNECTED!")
@@ -469,6 +483,7 @@ extension NativeVideoCallSession {
     }
 
     private func moveToGroupCall(_ others: [GroupCallPresence.Peer]) {
+        recordCallInChat()
         movedToGroup = true
         isCallEnded = true            // no endCall / missed-call paths from here on
         NSLog("👥 [NativeVideoCallSession] \(others.count + 1) people in room: moving to the group call")

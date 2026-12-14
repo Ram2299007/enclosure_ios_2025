@@ -87,6 +87,7 @@ enum LocationBubble {
     static func label(_ text: String) -> String {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.hasPrefix(liveTitle) { return liveTitle }
+        if (t.hasPrefix("📞 ") || t.hasPrefix("📹 ")) && t.contains(" call\n") { return CallEvents.preview(t) }   // a call in the chat
         if t.hasPrefix("📍 My location") || (t.hasPrefix("📍") && t.contains("maps.google.com")) { return "📍 Location" }
         return text
     }

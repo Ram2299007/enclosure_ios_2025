@@ -793,6 +793,10 @@ struct ChattingScreen: View {
                 wasGalleryPickerOpenBeforeCamera = false
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .callBackFromChat)) { note in
+            // tap on a call in this chat (CallEvents): call again
+            if (note.userInfo?["video"] as? Bool) == true { startVideoCallFromChat() } else { startVoiceCallFromChat() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .inboxUpdated)) { note in
             applyInboxUpdate(note.userInfo)
         }
@@ -1091,7 +1095,7 @@ struct ChattingScreen: View {
                             // Name
                             VStack(alignment: .leading, spacing: 1) {
                                 HStack(spacing: 0) {
-                                    Text(contact.fullName)
+                                    Text(Constant.formatNameWithYou(uid: contact.uid, fullName: contact.fullName))   // own chat: "<name> (You)" like Android
                                         .font(.custom("Inter18pt-Medium", size: 16))
                                         .foregroundColor(Color("TextColor"))
                                         .lineLimit(1)
@@ -1140,6 +1144,19 @@ struct ChattingScreen: View {
     }
     
     // MARK: - Message List View
+    /// The quote card at the top of your own "(You)" chat.
+    private var selfQuoteCard: some View {
+        Text(ChatPrefs.selfQuote)
+            .font(.system(size: 16, design: .serif).italic())
+            .foregroundColor(Color(hex: Constant.themeColor))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: Constant.themeColor).opacity(0.11)))
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+    }
+
     private var messageListView: some View {
         GeometryReader { geometry in
             ScrollViewReader { proxy in
@@ -1155,9 +1172,14 @@ struct ChattingScreen: View {
                             }
                         }
                         
+                        // Your own "(You)" chat starts with a quote (app only, never a stored message)
+                        if !messages.isEmpty && contact.uid == Constant.SenderIdMy && !isSearching {
+                            selfQuoteCard.padding(.bottom, 20)
+                        }
                         if messages.isEmpty {
                             // Valuable card view (matching Android valuable CardView)
                             VStack {
+                                if contact.uid == Constant.SenderIdMy { selfQuoteCard }
                                 Spacer(minLength: 0)
                                 
                                 VStack(spacing: 0) {
@@ -3708,7 +3730,14 @@ struct ChattingScreen: View {
         
         // Normalize phone number (remove spaces, dashes, etc.)
         let normalizedPhone = phoneNumber.replacingOccurrences(of: "[^0-9+]", with: "", options: .regularExpression)
-        
+
+        // Only look when contacts access was already given: opening a chat must never pop the
+        // system "access your Contacts" prompt (the user may have said "Not Now" at login).
+        let contactsStatus = CNContactStore.authorizationStatus(for: .contacts)
+        guard contactsStatus != .notDetermined && contactsStatus != .denied && contactsStatus != .restricted else {
+            isContactSaved = false
+            return
+        }
         store.requestAccess(for: .contacts) { granted, error in
             if granted {
                 // Run contact enumeration on background thread to avoid main thread warning
@@ -12700,6 +12729,9 @@ struct MessageBubbleView: View {
                                                 showBackground ? RoundedRectangle(cornerRadius: 20)
                                                     .fill(getSenderMessageBackgroundColor()) : nil
                                             )
+                                    } else if CallEvents.isCall(message.id) {
+                                        // a call in the chat (CallEvents)
+                                        CallBubbleView(text: content, textColor: Color(hex: "#e7ebf4"), background: getSenderMessageBackgroundColor())
                                     } else if let spot = LocationBubble.coordinate(content) {
                                         // location message: small map with a pin (LocationBubble)
                                         LocationBubbleView(text: content, coordinate: spot, textColor: Color(hex: "#e7ebf4"), modelId: message.id)
@@ -13076,6 +13108,10 @@ struct MessageBubbleView: View {
                                             .background(
                                                 showBackground ? getReceiverGlassBackground(cornerRadius: 20) : nil
                                             )
+                                    } else if CallEvents.isCall(message.id) {
+                                        // a call in the chat (CallEvents)
+                                        CallBubbleView(text: content, textColor: Color("TextColor"))
+                                            .background(getReceiverGlassBackground(cornerRadius: 20))
                                     } else if let spot = LocationBubble.coordinate(content) {
                                         // location message: small map with a pin (LocationBubble)
                                         LocationBubbleView(text: content, coordinate: spot, textColor: Color("TextColor"))
@@ -18634,7 +18670,7 @@ struct MessageLongPressDialog: View {
                                 }
 
                                 // Edit: own text messages, up to 15 minutes after sending
-                                if isSentByMe, let onEdit = onEdit, message.dataType == Constant.Text, !message.message.isEmpty, !message.message.hasPrefix("📍"),
+                                if isSentByMe, let onEdit = onEdit, message.dataType == Constant.Text, !message.message.isEmpty, !message.message.hasPrefix("📍"), !CallEvents.isCall(message.id),
                                    Date().timeIntervalSince1970 - (message.timestamp > 1e12 ? message.timestamp / 1000 : message.timestamp) < 15 * 60 {
                                     Button(action: { isPresented = false; onEdit() }) {
                                         HStack(spacing: 0) {

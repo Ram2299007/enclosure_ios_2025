@@ -1248,6 +1248,10 @@ struct MainActivityOld: View {
                 showNetworkLoader = !isConnected
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .returnToActiveCall)) { note in
+            // tap on an ongoing call in a chat (CallEvents): back to the call screen, like the banner
+            if (note.userInfo?["video"] as? Bool) == true { showVideoCallFromPiP = true } else { showActiveCallScreen = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ThemeColorUpdated"))) { notification in
             updateLogoBasedOnTheme()
         }

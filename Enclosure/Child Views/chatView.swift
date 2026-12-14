@@ -503,7 +503,7 @@ struct chatView: View {
         // Android drawables: gallery, videopng, mike, contact, documentsvg
         private var captionContent: (text: String, imageName: String?) {
             // The server keeps no message text (WhatsApp model): the preview comes from this phone.
-            let message = LocationBubble.label(ChatSync.lastTextPreview(chat.uid) ?? chat.message)   // "📍 Location"
+            let message = ChatPrefs.rowPreview(LocationBubble.label(ChatSync.lastTextPreview(chat.uid) ?? chat.message), uid: chat.uid)   // "📍 Location"; own chat: the quote
             // If message is empty, show dataType-specific text and image icon
             if message.isEmpty {
                 switch chat.dataType {
@@ -948,7 +948,7 @@ struct chatView: View {
         
         private var captionContent: (text: String, imageName: String?) {
             // The server keeps no message text (WhatsApp model): the preview comes from this phone.
-            let message = LocationBubble.label(ChatSync.lastTextPreview(chat.uid) ?? chat.message)   // "📍 Location"
+            let message = ChatPrefs.rowPreview(LocationBubble.label(ChatSync.lastTextPreview(chat.uid) ?? chat.message), uid: chat.uid)   // "📍 Location"; own chat: the quote
             if message.isEmpty {
                 switch chat.dataType {
                 case "img":

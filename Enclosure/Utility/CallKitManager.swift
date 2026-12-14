@@ -98,6 +98,11 @@ class CallKitManager: NSObject {
         isVideoCall: Bool = false,
         completion: @escaping (Error?, UUID?) -> Void
     ) {
+        // The call in the chat with the caller (CallEvents): "Missed …" until it is answered here,
+        // then the call screen replaces it with "Ongoing …" and the length.
+        if !callerUid.isEmpty && callerUid != Constant.SenderIdMy {
+            CallEvents.recordMissedIfNew(callerUid: callerUid, roomId: roomId, video: isVideoCall)
+        }
         // MIIT China regulation (Guideline 5.0): Skip CallKit in China
         guard CallKitManager.isCallKitAvailable else {
             NSLog("📞 [CallKit] CallKit DISABLED in China region — skipping reportIncomingCall")

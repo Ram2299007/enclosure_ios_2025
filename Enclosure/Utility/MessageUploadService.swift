@@ -468,7 +468,10 @@ class MessageUploadService {
         // #16g-2: no Firebase "chats" copy any more; the message goes through the inbox
         // (store-and-forward, same as Android) and lives in each phone's history.
         var inboxBody = senderMap   // includes selectionBunch (multi-image messages)
-        inboxBody["timestamp"] = Int64(Date().timeIntervalSince1970 * 1000)
+        // Written time (from the message id), not the send time: a message queued while offline
+        // and sent again later keeps its place in the chat on both phones.
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        inboxBody["timestamp"] = min(ChatSync.pushKeyTime(model.id) ?? nowMs, nowMs)
         InboxClient.shared.sendMessage(inboxBody)
         _ = receiverMap
 
