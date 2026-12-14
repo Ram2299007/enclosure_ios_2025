@@ -50,7 +50,7 @@ enum ChatPrefs {
 
     /// The main list without archived chats (pinned first, latest pin first), or only the archived ones.
     static func arrange(_ chats: [UserActiveContactModel], archivedView: Bool) -> [UserActiveContactModel] {
-        let chats = archivedView ? chats : withSelfChat(chats)
+        let chats = byLatestActivity(archivedView ? chats : withSelfChat(chats))
         let shown = chats.filter { isArchived(user($0.uid)) == archivedView }
         if archivedView { return shown }
         let pinned = shown.filter { isPinned(user($0.uid)) }
@@ -58,8 +58,44 @@ enum ChatPrefs {
         return pinned + shown.filter { !isPinned(user($0.uid)) }
     }
 
+    /// Calls are kept only on this phone, so the server does not know about them. When a chat's last
+    /// entry here is a call, its row shows the call's time; chats are then ordered by the newest entry on
+    /// this phone (latest first, like WhatsApp). Chats with nothing on this phone keep the server order after them.
+    static func byLatestActivity(_ chats: [UserActiveContactModel]) -> [UserActiveContactModel] {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "hh:mm a"
+        var rows: [(UserActiveContactModel, Int64?, Int)] = []
+        for (i, c) in chats.enumerated() {
+            guard let (body, ts) = LocalMessageStore.shared.pageWithTs(chatUid: c.uid, limit: 1).first, ts > 0 else {
+                rows.append((c, nil, i)); continue
+            }
+            var row = c
+            if CallEvents.isCall(body["modelId"] as? String) {
+                let time = f.string(from: Date(timeIntervalSince1970: TimeInterval(ts) / 1000)).lowercased()
+                row = UserActiveContactModel(photo: c.photo, fullName: c.fullName, mobileNo: c.mobileNo, caption: c.caption,
+                                             uid: c.uid, sentTime: time, dataType: c.dataType, message: c.message,
+                                             fToken: c.fToken, voipToken: c.voipToken, notification: c.notification,
+                                             msgLimit: c.msgLimit, deviceType: c.deviceType, messageId: c.messageId,
+                                             createdAt: c.createdAt, block: c.block, iamblocked: c.iamblocked,
+                                             themeColor: c.themeColor)
+            }
+            rows.append((row, ts, i))
+        }
+        return rows.sorted { a, b in
+            switch (a.1, b.1) {
+            case let (x?, y?): return x != y ? x > y : a.2 < b.2
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: return a.2 < b.2
+            }
+        }.map { $0.0 }
+    }
+
     /// The quote at the top of your own "(You)" chat (app only, never a stored message).
-    static let selfQuote = "There is more in me even to see for me. Yes, I am talking to me."
+    static let selfQuote = "There is more in me even to see for me.\nYes, I am talking to me.\n\n\n~ Founder Enclosure\n\n@powerfulnext"
+    /// Chat list preview of the quote: its first line only.
+    static let selfQuotePreview = "There is more in me even to see for me."
 
     /// Your own "(You)" chat is always in the list, like the official Enclosure chat, even on a new
     /// account that never wrote to itself. Until you do, its preview is the quote.
@@ -71,7 +107,7 @@ enum ChatPrefs {
             photo: ud.string(forKey: Constant.profilePic) ?? "",
             fullName: Constant.currentUserName,
             mobileNo: ud.string(forKey: Constant.PHONE_NUMBERKEY) ?? "",
-            caption: "", uid: me, sentTime: "", dataType: Constant.Text, message: selfQuote,
+            caption: "", uid: me, sentTime: "", dataType: Constant.Text, message: selfQuotePreview,
             fToken: ud.string(forKey: Constant.FCM_TOKEN) ?? "", notification: 0, msgLimit: 0,
             deviceType: "2", messageId: "", createdAt: "", themeColor: Constant.themeColor)
         return chats + [selfChat]
@@ -79,7 +115,7 @@ enum ChatPrefs {
 
     /// Chat list preview: your own chat with nothing in it yet shows the quote.
     static func rowPreview(_ text: String, uid: String) -> String {
-        if uid == Constant.SenderIdMy && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return selfQuote }
+        if uid == Constant.SenderIdMy && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return selfQuotePreview }
         return text
     }
 }
