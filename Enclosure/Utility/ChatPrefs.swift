@@ -59,7 +59,7 @@ enum ChatPrefs {
     }
 
     /// The quote at the top of your own "(You)" chat (app only, never a stored message).
-    static let selfQuote = "\u{201C}First begin to believe, then believe to begin.\u{201D}"
+    static let selfQuote = "There is more in me even to see for me. Yes, I am talking to me."
 
     /// Your own "(You)" chat is always in the list, like the official Enclosure chat, even on a new
     /// account that never wrote to itself. Until you do, its preview is the quote.

@@ -1144,17 +1144,42 @@ struct ChattingScreen: View {
     }
     
     // MARK: - Message List View
-    /// The quote card at the top of your own "(You)" chat.
+    /// The quote at the top of your own "(You)" chat, drawn as a sent (right side) message bubble.
     private var selfQuoteCard: some View {
-        Text(ChatPrefs.selfQuote)
-            .font(.system(size: 16, design: .serif).italic())
-            .foregroundColor(Color(hex: Constant.themeColor))
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: Constant.themeColor).opacity(0.11)))
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
+        HStack {
+            Spacer(minLength: 0)
+            Text(ChatPrefs.selfQuote)
+                .font(.custom("Inter18pt-Regular", size: 15))
+                .foregroundColor(Color(hex: "#e7ebf4"))
+                .lineSpacing(4)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 9)
+                .frame(maxWidth: 234, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(RoundedRectangle(cornerRadius: 20).fill(selfQuoteBubbleColor))
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+    }
+
+    /// Same colour as your own (sent) message bubbles.
+    private var selfQuoteBubbleColor: Color {
+        guard colorScheme == .dark else { return Color(hex: "#011224") }
+        switch Constant.themeColor.lowercased() {
+        case "#ff0080": return Color(hex: "#4D0026")
+        case "#7adf2a": return Color(hex: "#25430D")
+        case "#ec0001": return Color(hex: "#470000")
+        case "#16f3ff": return Color(hex: "#05495D")
+        case "#ff8a00": return Color(hex: "#663700")
+        case "#7f7f7f": return Color(hex: "#2B3137")
+        case "#d9b845": return Color(hex: "#413815")
+        case "#346667": return Color(hex: "#1F3D3E")
+        case "#9846d9": return Color(hex: "#2d1541")
+        case "#a81010": return Color(hex: "#430706")
+        default: return Color(hex: "#01253B")
+        }
     }
 
     private var messageListView: some View {
