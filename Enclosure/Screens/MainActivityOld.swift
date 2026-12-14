@@ -1186,6 +1186,7 @@ struct MainActivityOld: View {
             }
         }
         .overlay(LiveTutorialOverlay())   // live tutorial over the chats and the theme / lock screens
+        .tutorialPause("mainDialogs", isAnyDialogShowing || showRestoreBackup || showThemeChangeDialog)
         .onAppear {
             showNetworkLoader = !networkMonitor.isConnected
             updateLogoBasedOnTheme()

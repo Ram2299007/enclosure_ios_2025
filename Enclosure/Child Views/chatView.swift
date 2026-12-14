@@ -243,6 +243,7 @@ struct chatView: View {
                 onCancel: {}
             )
         )
+        .tutorialPause("sessionEnded", showSessionEndedDialog)
         .background(
             VStack(spacing: 0) {
                 // Hidden NavigationLink for UserInfoScreen

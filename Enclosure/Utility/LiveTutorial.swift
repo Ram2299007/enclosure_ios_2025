@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Live tutorial shown once at the start (Android: LiveTutorial + Spotlight): the user does each step
 /// on the real screen. 1) ⋮ → Themes → pick a colour, 2) ⋮ → Sleep Lock → set the lock,
@@ -26,6 +27,25 @@ final class LiveTutorial: ObservableObject {
     @Published private(set) var stage: Stage
     /// Where the marked controls are on screen (global coordinates).
     @Published var frames: [String: CGRect] = [:]
+    /// Dialogs on screen (session ended, menus' dialogs, ...): the tutorial waits until they are gone.
+    @Published var pauses: Set<String> = []
+
+    func pause(_ id: String, _ on: Bool) {
+        if on { if !pauses.contains(id) { pauses.insert(id) } } else if pauses.contains(id) { pauses.remove(id) }
+    }
+
+    /// Something is in front of the screens: a SwiftUI dialog that paused it, or anything presented
+    /// over the app (permission prompts, sheets, alerts).
+    var blocked: Bool {
+        if !pauses.isEmpty { return true }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for w in ws.windows where w.isKeyWindow || w.windowLevel == .normal {
+                if w.rootViewController?.presentedViewController != nil { return true }
+            }
+        }
+        return false
+    }
 
     private init() {
         stage = Stage(rawValue: UserDefaults.standard.integer(forKey: LiveTutorial.key)) ?? .themeMenu
@@ -109,6 +129,13 @@ final class LiveTutorial: ObservableObject {
 }
 
 extension View {
+    /// The tutorial waits while this dialog is showing.
+    func tutorialPause(_ id: String, _ showing: Bool) -> some View {
+        onAppear { LiveTutorial.shared.pause(id, showing) }
+            .onChange(of: showing) { v in LiveTutorial.shared.pause(id, v) }
+            .onDisappear { LiveTutorial.shared.pause(id, false) }
+    }
+
     /// Marks a control the live tutorial can light up.
     func tutorialTarget(_ id: String) -> some View {
         background(
@@ -128,9 +155,12 @@ struct LiveTutorialOverlay: View {
     @ObservedObject private var t = LiveTutorial.shared
     /// Shown a moment after the step / its control appears, so screens and menus have settled.
     @State private var shownKey: String?
+    /// A dialog / prompt is in front: wait (checked often, UIKit presentations don't publish).
+    @State private var blocked = false
+    private let tick = Timer.publish(every: 0.4, on: .main, in: .common).autoconnect()
 
     private var key: String? {
-        guard let s = t.current, t.frames[s.target] != nil else { return nil }
+        guard !blocked, let s = t.current, t.frames[s.target] != nil else { return nil }
         return "\(t.stage.rawValue)-\(s.target)"
     }
 
@@ -144,6 +174,13 @@ struct LiveTutorialOverlay: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(key != nil && key == shownKey)
+        .onAppear { blocked = t.blocked }
+        .onReceive(tick) { _ in
+            guard t.active else { return }
+            let b = t.blocked
+            if b != blocked { blocked = b }
+        }
+        .onChange(of: t.pauses) { _ in blocked = t.blocked }
         .task(id: key) {
             shownKey = nil
             guard let k = key else { return }
