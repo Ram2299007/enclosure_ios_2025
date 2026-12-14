@@ -18,8 +18,8 @@
       "internalID": "1910899350",
       "localizations": [
         {
-          "description": "Basic ad for 1 day",
-          "displayName": "Ad Basic 1 day",
+          "description": "Reach about 500 people over 1-30 days.",
+          "displayName": "Ad Basic",
           "locale": "en_US"
         }
       ],
@@ -93,8 +93,8 @@
       "internalID": "2396216322",
       "localizations": [
         {
-          "description": "Standard ad for 1 day",
-          "displayName": "Ad Standard 1 day",
+          "description": "Reach about 1000 people over 1-30 days.",
+          "displayName": "Ad Standard",
           "locale": "en_US"
         }
       ],
@@ -168,8 +168,8 @@
       "internalID": "4178688382",
       "localizations": [
         {
-          "description": "Plus ad for 1 day",
-          "displayName": "Ad Plus 1 day",
+          "description": "Reach about 2000 people over 1-30 days.",
+          "displayName": "Ad Plus",
           "locale": "en_US"
         }
       ],
@@ -243,8 +243,8 @@
       "internalID": "8884425882",
       "localizations": [
         {
-          "description": "Max ad for 1 day",
-          "displayName": "Ad Max 1 day",
+          "description": "Reach about 4000 people over 1-30 days.",
+          "displayName": "Ad Max",
           "locale": "en_US"
         }
       ],
