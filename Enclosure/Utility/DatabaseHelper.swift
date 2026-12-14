@@ -201,6 +201,23 @@ final class DatabaseHelper {
         }
     }
 
+    /// Groups that still have messages waiting to be sent.
+    func pendingGroups() -> [String] {
+        queue.sync {
+            guard let db = self.db else { return [] }
+            var out: [String] = []
+            var st: OpaquePointer?
+            let q = "SELECT DISTINCT grpIdKey FROM \(self.TABLE_NAME_GROUP_PENDING) WHERE grpIdKey IS NOT NULL AND grpIdKey != '';"
+            if sqlite3_prepare_v2(db, q, -1, &st, nil) == SQLITE_OK {
+                while sqlite3_step(st) == SQLITE_ROW {
+                    if let c = sqlite3_column_text(st, 0) { out.append(String(cString: c)) }
+                }
+                sqlite3_finalize(st)
+            }
+            return out
+        }
+    }
+
     /// Get pending messages for a receiver (matching Android getPendingMessages)
     func getPendingMessages(receiverUid: String, completion: @escaping ([ChatMessage]) -> Void) {
         queue.async {

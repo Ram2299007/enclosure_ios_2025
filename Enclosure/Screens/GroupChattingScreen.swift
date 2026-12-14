@@ -3565,7 +3565,6 @@ struct GroupChattingScreen: View {
     
     // MARK: - Load Pending Group Messages (matching Android loadPendingMessages on onResume)
     /// Ids being sent again right now (the screen can appear twice in a row).
-    private static var resendingGroupIds = Set<String>()
 
     /// Send again pending text/contact messages that never reached the server (server error, app
     /// closed mid-upload). Older than a minute only: a fresh one may still be uploading. Media needs
@@ -3583,14 +3582,13 @@ struct GroupChattingScreen: View {
                 continue
             }
             guard var model = messages.first(where: { $0.id == p.id }),
-                  !Self.resendingGroupIds.contains(p.id) else { continue }
-            Self.resendingGroupIds.insert(p.id)
+                  PendingResender.claim(p.id) else { continue }   // shared with the reconnect resend
             model.createdBy = myUid
             model.receiverUid = groupId
             NSLog("📤 [Group] Sending pending message again: \(p.id)")
             MessageUploadService.shared.uploadGroupMessage(model: model, filePath: nil, userFTokenKey: token) { success, _ in
                 DispatchQueue.main.async {
-                    Self.resendingGroupIds.remove(p.id)
+                    PendingResender.release(p.id)
                     if success { self.checkMessageInFirebaseAndStopProgress(messageId: p.id, groupId: groupId) }
                 }
             }
