@@ -3618,6 +3618,14 @@ struct ChattingScreen: View {
         guard let id = firstId else { return nil }
         unreadFirstId = id
         unreadBandCount = seen
+        // The messages are read now: take the band away after a moment instead of keeping it while the chat is open
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            guard self.unreadFirstId == id else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                self.unreadFirstId = nil
+                self.unreadBandCount = 0
+            }
+        }
         return id
     }
 
