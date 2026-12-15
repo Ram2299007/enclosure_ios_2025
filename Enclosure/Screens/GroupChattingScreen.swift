@@ -5338,6 +5338,7 @@ struct GroupMessageLongPressDialog: View {
                                 micPhoto: message.micPhoto,
                                 backgroundColor: getSenderMessageBackgroundColor(colorScheme: colorScheme)
                             )
+                            .fixedSize(horizontal: false, vertical: true) // long-press preview has free height: keep the bubble its natural height
                             
                             // Caption text if present (matching Android caption display)
                             if let caption = message.caption, !caption.isEmpty {
@@ -5375,6 +5376,7 @@ struct GroupMessageLongPressDialog: View {
                                 audioTiming: message.miceTiming ?? "00:00",
                                 micPhoto: message.micPhoto
                             )
+                            .fixedSize(horizontal: false, vertical: true) // long-press preview has free height: keep the bubble its natural height
                             
                             // Caption text if present (matching Android caption display)
                             if let caption = message.caption, !caption.isEmpty {

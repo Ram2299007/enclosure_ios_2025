@@ -4521,7 +4521,17 @@ struct ChattingScreen: View {
                 // Store message in SQLite pending table before upload (matching Android insertPendingMessage)
                 DatabaseHelper.shared.insertPendingMessage(forwardedMessage)
                 print("✅ [PendingMessages] Forwarded message stored in pending table: \(newMessageId)")
-                
+
+                // Forwarded into the chat that is open: show it now (before, it only showed after reopening the chat)
+                if contactId == contact.uid {
+                    DispatchQueue.main.async {
+                        if !self.messages.contains(where: { $0.id == newMessageId }) {
+                            self.messages.append(forwardedMessage)
+                            self.updateEmptyState(isEmpty: false)
+                        }
+                    }
+                }
+
                 // Upload message using MessageUploadService (matching Android UploadChatHelperForward)
                 MessageUploadService.shared.uploadMessage(
                     model: forwardedMessage,
@@ -18112,6 +18122,7 @@ struct MessageLongPressDialog: View {
                                 micPhoto: message.micPhoto,
                                 backgroundColor: getSenderMessageBackgroundColor(colorScheme: colorScheme)
                             )
+                            .fixedSize(horizontal: false, vertical: true) // long-press preview has free height: keep the bubble its natural height
                             
                             // Caption text if present (matching Android caption display)
                             if let caption = message.caption, !caption.isEmpty {
@@ -18149,6 +18160,7 @@ struct MessageLongPressDialog: View {
                                 audioTiming: message.miceTiming ?? "00:00",
                                 micPhoto: message.micPhoto
                             )
+                            .fixedSize(horizontal: false, vertical: true) // long-press preview has free height: keep the bubble its natural height
                             
                             // Caption text if present (matching Android caption display)
                             if let caption = message.caption, !caption.isEmpty {
