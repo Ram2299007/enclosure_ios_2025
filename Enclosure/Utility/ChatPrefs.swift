@@ -93,7 +93,7 @@ enum ChatPrefs {
     }
 
     /// The quote at the top of your own "(You)" chat (app only, never a stored message).
-    static let selfQuote = "There is more in me even to see for me.\nYes, I am talking to me.\n\n\n~ Founder Enclosure\n\n@powerfulnext"
+    static let selfQuote = "There is more in me even to see for me.\nYes, I am talking to me.\n\n~ Founder Enclosure\n\n@powerfulnext"
     /// Chat list preview of the quote: its first line only.
     static let selfQuotePreview = "There is more in me even to see for me."
 
