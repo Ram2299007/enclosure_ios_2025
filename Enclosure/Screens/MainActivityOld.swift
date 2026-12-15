@@ -758,6 +758,7 @@ struct MainActivityOld: View {
                             VStack(spacing: 0) {
                                 Button(action: {
                                     hasSeenInviteHint = true
+                                    LiveTutorial.shared.logoTapped()
                                     withAnimation {
                                         showInviteScreen = true
                                     }
@@ -768,6 +769,7 @@ struct MainActivityOld: View {
                                         .frame(width: 55, height: 55)
                                 }
                                 .frame(width: 80, height: activeCallManager.hasActiveCall ? 50 : 55)
+                                .tutorialTarget("logo")
                                 if !hasSeenInviteHint {
                                     VStack(spacing: 0) {
                                         Image(systemName: "arrowtriangle.up.fill")
@@ -1220,9 +1222,20 @@ struct MainActivityOld: View {
             // Check if name dialog should be shown (matching Android logic)
             let nameSaved = UserDefaults.standard.string(forKey: "nameSAved") ?? "0"
             if nameSaved != "nameSAved" {
-                // Show dialog on first visit
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    showNameDialog = true
+                // An account that already has a name and age on the server (logging in again,
+                // new phone) is not asked again; only new accounts see the dialog.
+                ApiService.get_profile(uid: Constant.SenderIdMy) { ok, profile, _ in
+                    DispatchQueue.main.async {
+                        let name = profile?.full_name.trimmingCharacters(in: .whitespaces) ?? ""
+                        let age = Int(profile?.age?.trimmingCharacters(in: .whitespaces) ?? "") ?? 0
+                        if ok, !name.isEmpty, age > 0 {
+                            UserDefaults.standard.set("nameSAved", forKey: "nameSAved")
+                            UserDefaults.standard.set(String(age), forKey: Constant.AGE_KEY)
+                            if let g = profile?.gender, !g.isEmpty { UserDefaults.standard.set(g, forKey: Constant.GENDER_KEY) }
+                        } else {
+                            showNameDialog = true
+                        }
+                    }
                 }
             }
             

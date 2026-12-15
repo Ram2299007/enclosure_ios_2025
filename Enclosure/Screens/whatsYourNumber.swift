@@ -16,6 +16,7 @@ struct whatsYourNumber: View {
     @State private var selectedCountryCode: String = "+1"
     @State private var selectedCountryShortCode: String = "US"
     @State private var selectedCountryID: String = "502"
+    @State private var homeCountryApplied = false
     @State private var shakeOffset: CGFloat = 0
     @State private var phoneError: String? = nil  // Error message for phone number
     @FocusState private var isFocused: Bool
@@ -25,6 +26,30 @@ struct whatsYourNumber: View {
     private func hideKeyboard() {
         isFocused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    /// Start with the phone's region (Settings > Region) instead of always US +1; dial code and
+    /// country id come from the same country list as the picker. Only while the user has not picked one.
+    private func applyHomeCountry() {
+        guard !homeCountryApplied else { return }
+        homeCountryApplied = true
+        let region: String? = {
+            if #available(iOS 16, *) { return Locale.current.region?.identifier }
+            return Locale.current.regionCode
+        }()
+        guard let iso = region?.uppercased(), iso.count == 2, iso != "US",
+              let url = URL(string: Constant.baseURL + "get_country_list") else { return }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data = data,
+                  let list = try? JSONDecoder().decode(CountryResponse.self, from: data).data,
+                  let c = list.first(where: { $0.country_code.uppercased() == iso }) else { return }
+            DispatchQueue.main.async {
+                guard selectedCountryCode == "+1", selectedCountryShortCode == "US" else { return }
+                selectedCountryCode = "+" + c.country_c_code
+                selectedCountryShortCode = c.country_code
+                selectedCountryID = c.c_id
+            }
+        }.resume()
     }
 
     var body: some View {
@@ -248,6 +273,7 @@ struct whatsYourNumber: View {
                 )
             }
             .ignoresSafeArea(.keyboard)
+            .onAppear { applyHomeCountry() }
             .simultaneousGesture(
                 TapGesture().onEnded { _ in
                     hideKeyboard()

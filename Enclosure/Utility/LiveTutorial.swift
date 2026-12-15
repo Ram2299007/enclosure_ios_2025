@@ -3,7 +3,7 @@ import UIKit
 
 /// Live tutorial shown once at the start (Android: LiveTutorial + Spotlight): the user does each step
 /// on the real screen. 1) ⋮ → Themes → pick a colour, 2) ⋮ → Sleep Lock → set the lock,
-/// 3) open and collapse the header with the arrow. The stage is kept, so it goes on after a restart;
+/// 3) open and collapse the header with the arrow, last: tap the Ec logo to start a chat. The stage is kept, so it goes on after a restart;
 /// Settings → App tutorial starts it again.
 final class LiveTutorial: ObservableObject {
     static let shared = LiveTutorial()
@@ -77,6 +77,8 @@ final class LiveTutorial: ObservableObject {
     /// The theme / lock screen was left with back: that step starts again.
     func themeScreenLeft() { if stage == .themeScreen { set(.themeMenu) } }
     func lockScreenLeft() { if stage == .lockScreen { set(.lockMenu) } }
+    /// Last card: the Ec logo was tapped (it opens the contacts to start a chat).
+    func logoTapped() { if stage == .finished { set(.done) } }
     func arrowTapped() {
         if stage == .headerOpen { set(.headerClose) } else if stage == .headerClose { set(.finished) }
     }
@@ -120,8 +122,8 @@ final class LiveTutorial: ObservableObject {
             return Step(target: "arrow", step: "Step 3 of 3", title: "Collapse the header",
                         text: "Tap the arrow again to collapse the header and see your chats.", look: false)
         case .finished:
-            return Step(target: "arrow", step: "Done", title: "You're all set!",
-                        text: "You can see this tutorial again in Settings → App tutorial.", look: true)
+            return Step(target: "logo", step: "Done", title: "You're all set!",
+                        text: "Click Ec to start chat.", look: false)
         case .done:
             return nil
         }
@@ -239,7 +241,7 @@ struct LiveTutorialOverlay: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
             HStack {
-                if !last {
+                if !last || !s.look {   // a last card that waits for a tap can still be skipped
                     Button("Skip tutorial") { withAnimation { t.skip() } }
                         .font(.custom("Inter18pt-Regular", size: 14))
                         .foregroundColor(Color(hex: "#8A94A6"))
