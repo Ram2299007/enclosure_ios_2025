@@ -73,6 +73,7 @@ struct MainActivityOld: View {
     @State private var navigateToLockScreen = false
     @State private var navigateToPayView = false
     @State private var navigateToSettings = false
+    @State private var navigateToLinkedDevices = false   // web phase 2
     @State private var navigateToThemeView = false
     @State private var logoImageName: String = "ec_modern" // Dynamic logo based on theme color
     @AppStorage("hasSeenInviteHint") private var hasSeenInviteHint: Bool = false
@@ -548,7 +549,8 @@ struct MainActivityOld: View {
                 shouldNavigateToLockScreen: $navigateToLockScreen,
                 shouldNavigateToPayView: $navigateToPayView,
                 shouldNavigateToSettings: $navigateToSettings,
-                shouldNavigateToThemeView: $navigateToThemeView
+                shouldNavigateToThemeView: $navigateToThemeView,
+                shouldNavigateToLinkedDevices: $navigateToLinkedDevices
             )
             .zIndex(999)
             .transition(.opacity.combined(with: .scale(scale: 0.95)))
@@ -982,6 +984,9 @@ struct MainActivityOld: View {
             .navigationDestination(isPresented: $navigateToSettings) {
                 SettingsView()
             }
+            .navigationDestination(isPresented: $navigateToLinkedDevices) {
+                LinkedDevicesView()
+            }
             .navigationDestination(isPresented: $navigateToThemeView) {
                 ThemeView()
             }
@@ -1229,6 +1234,7 @@ struct MainActivityOld: View {
                         let name = profile?.full_name.trimmingCharacters(in: .whitespaces) ?? ""
                         let age = Int(profile?.age?.trimmingCharacters(in: .whitespaces) ?? "") ?? 0
                         if ok, !name.isEmpty, age > 0 {
+                            LiveTutorial.shared.existingAccount()   // the tutorial is for new accounts only
                             UserDefaults.standard.set("nameSAved", forKey: "nameSAved")
                             UserDefaults.standard.set(String(age), forKey: Constant.AGE_KEY)
                             if let g = profile?.gender, !g.isEmpty { UserDefaults.standard.set(g, forKey: Constant.GENDER_KEY) }
@@ -2517,6 +2523,7 @@ struct UpperLayoutDialog: View {
     @Binding var shouldNavigateToPayView: Bool
     @Binding var shouldNavigateToSettings: Bool
     @Binding var shouldNavigateToThemeView: Bool
+    @Binding var shouldNavigateToLinkedDevices: Bool
     @Environment(\.colorScheme) var colorScheme
     @State private var sliderValue: Double = 0.0
     @State private var pressedItem: String? = nil
@@ -2773,6 +2780,52 @@ struct UpperLayoutDialog: View {
                 }
                 .padding(.top, 10)
                 
+                // Linked devices section (web phase 2: Enclosure Web)
+                HStack {
+                    Spacer()
+                    
+                    HStack {
+                        Spacer()
+                        Text("Linked devices")
+                            .font(.custom("Inter18pt-SemiBold", size: 16))
+                            .foregroundColor(pressedItem == "linked" ? .white : Color(red: 0x9E/255, green: 0xA6/255, blue: 0xB9/255))
+                            .lineLimit(1)
+                        
+                        Image(systemName: "laptopcomputer")
+                            .font(.system(size: 17))
+                            .frame(width: 24, height: 24)
+                            .foregroundColor(pressedItem == "linked" ? .white : Color(red: 0x9E/255, green: 0xA6/255, blue: 0xB9/255))
+                            .padding(.leading, 12)
+                            .padding(.trailing, 24)
+                    }
+                    .frame(width: 210, height: 40)
+                    .background(
+                        pressedItem == "linked" ?
+                        Image("bg_rect")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFill()
+                            .foregroundColor(bgRectTintColor) : nil
+                    )
+                    .cornerRadius(8)
+                    .onTapGesture {
+                        selectedItem = "linked"
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isPresented = false
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            shouldNavigateToLinkedDevices = true
+                        }
+                    }
+                    .scaleEffect(pressedItem == "linked" ? 0.95 : 1.0)
+                    .onLongPressGesture(minimumDuration: 0, maximumDistance: .infinity, pressing: { pressing in
+                        withAnimation(.easeInOut(duration: 0.1)) {
+                            pressedItem = pressing ? "linked" : nil
+                        }
+                    }, perform: {})
+                }
+                .padding(.top, 10)
+                
                 // Settings section
                 HStack {
                     Spacer()
@@ -2823,7 +2876,7 @@ struct UpperLayoutDialog: View {
                 }
                 .padding(.top, 10)
             }
-            .frame(width: 241, height: 304, alignment: .topLeading)
+            .frame(width: 241, height: 354, alignment: .topLeading)
             .background(Color("sleepBox"))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)

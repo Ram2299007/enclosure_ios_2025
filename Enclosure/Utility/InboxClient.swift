@@ -66,6 +66,17 @@ final class InboxClient {
         }
     }
 
+    /// Web phase 2: sends a frame that is already complete (history for one of my browsers,
+    /// HistorySync). Kept until the server answers "sent", like events. Its id must start "sy:".
+    func sendPrepared(id: String, frame: String) {
+        guard id.hasPrefix("sy:") else { return }
+        queue.async {
+            self.store.addEvent(id: id, frame: frame)
+            self.connectIfNeeded()
+            if self.isOpen { self.sendRaw(frame) }
+        }
+    }
+
     // MARK: - Connection (queue)
 
     private func connectIfNeeded() {
@@ -194,7 +205,8 @@ final class InboxClient {
         switch m["t"] as? String {
         case "sent":
             if let id = m["id"] as? String {
-                if id.hasPrefix("re:") || id.hasPrefix("de:") || id.hasPrefix("ca:") { store.removeEvent(id: id) }
+                if id.hasPrefix("re:") || id.hasPrefix("de:") || id.hasPrefix("ca:") || id.hasPrefix("ed:")
+                    || id.hasPrefix("sy:") { store.removeEvent(id: id) }
                 else {
                     store.setStatus(modelId: id, status: LocalMessageStore.statusSent)
                     onSent(id)
@@ -227,11 +239,20 @@ final class InboxClient {
             let from = it["from"] as? String ?? ""
             let kind = it["kind"] as? String ?? ""
             var body = it["body"] as? [String: Any] ?? [:]
-            switch E2EFrames.open(myUid: myUid, from: from, id: id, body: body) {   // #18b
+            // Web phase 2: "to" is set on a copy of my own message sent from Enclosure Web; it
+            // belongs to the chat with that person and shows as sent by me.
+            let peer = it["to"] as? String ?? ""
+            let mine = !peer.isEmpty && from == myUid
+            let chat = mine ? peer : from
+            switch E2EFrames.open(myUid: myUid, from: from, to: mine ? peer : myUid, id: id, body: body) {   // #18b
             case .body(let b): body = b
             case .notNow:
                 NSLog("⚠️ [E2E] Sender key unknown right now; \(id) comes again later")
                 continue   // not acked
+            case .undecryptable where mine:
+                NSLog("🚫 [E2E] Dropped my own \(kind) \(id) from another device: cannot decrypt")
+                ack.append(id)
+                continue
             case .undecryptable:
                 NSLog("🚫 [E2E] Dropped \(kind) \(id) from \(from): cannot decrypt")
                 // #18b-2: probably sealed for our old key (new phone / reinstall): ask the
@@ -270,25 +291,25 @@ final class InboxClient {
                     f.dateFormat = "hh:mm a"
                     body["time"] = f.string(from: Date(timeIntervalSince1970: Double(ts) / 1000))
                 }
-                store.put(chatUid: from, modelId: id, fromUid: from, ts: ts,
-                          status: LocalMessageStore.statusReceived, body: body)
-                chats.insert(from)
+                store.put(chatUid: chat, modelId: id, fromUid: from, ts: ts,
+                          status: mine ? LocalMessageStore.statusSent : LocalMessageStore.statusReceived, body: body)
+                chats.insert(chat)
             case "delivered":
                 if let mid = body["id"] as? String { store.setStatus(modelId: mid, status: LocalMessageStore.statusDelivered) }
             case "reaction":
                 let mid = body["modelId"] as? String ?? ""
                 let emojis = body["emojiModel"] as? [[String: String]] ?? []
-                if store.setReactions(chatUid: from, modelId: mid, emojiModel: emojis,
+                if store.setReactions(chatUid: chat, modelId: mid, emojiModel: emojis,
                                       emojiCount: body["emojiCount"] as? String ?? "") {
-                    chats.insert(from); changed.insert(mid)
+                    chats.insert(chat); changed.insert(mid)
                 }
             case "edit":
                 // the sender edited a text message (end-to-end encrypted like the message itself)
                 let mid = body["modelId"] as? String ?? "", text = body["message"] as? String ?? ""
                 let live = (body["live"] as? Bool ?? false) && LocationBubble.isLive(text)   // live location moved / ended
                 if !mid.isEmpty, !text.isEmpty,
-                   live ? store.setLiveText(chatUid: from, modelId: mid, text: text) : store.editText(chatUid: from, modelId: mid, text: text) {
-                    chats.insert(from); changed.insert(mid)
+                   live ? store.setLiveText(chatUid: chat, modelId: mid, text: text) : store.editText(chatUid: chat, modelId: mid, text: text) {
+                    chats.insert(chat); changed.insert(mid)
                 }
             case "retry":
                 // #18b-2: the receiver couldn't decrypt our message; seal it again once.
@@ -300,8 +321,8 @@ final class InboxClient {
                 }
             case "delete":
                 let mid = body["modelId"] as? String ?? ""
-                store.delete(chatUid: from, modelId: mid)
-                chats.insert(from); removed.insert(mid)
+                store.delete(chatUid: chat, modelId: mid)
+                chats.insert(chat); removed.insert(mid)
             case "call":
                 // #16h-2: call cancel/decline; not stored, the call code acts on it
                 let info: [String: Any] = ["from": from, "type": body["type"] as? String ?? "",

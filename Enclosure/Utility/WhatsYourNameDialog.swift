@@ -264,6 +264,8 @@ struct WhatsYourNameDialog: View {
                         UserDefaults.standard.set(ageValue, forKey: Constant.AGE_KEY)
                         
                         print("✅ Name saved successfully")
+                        // A new account: the live tutorial starts once this dialog is gone
+                        DispatchQueue.main.async { LiveTutorial.shared.newAccount() }
                         withAnimation(.easeOut) {
                             isPresented = false
                         }

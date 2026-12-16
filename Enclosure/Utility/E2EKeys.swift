@@ -20,6 +20,8 @@ enum E2EKeys {
     private static var cachedKey: Curve25519.KeyAgreement.PrivateKey?
     private static var peerKeys: [String: Data] = [:]
     private static var peerFetchedAt: [String: Date] = [:]
+    /// Web phase 2: each user's linked browsers, device ("w12") -> public key. Same lock.
+    private static var deviceKeys: [String: [String: Data]] = [:]
 
     /// Shared with the Notification Service Extension (it opens encrypted pushes, #18c-2).
     /// An app group id works as a keychain access group for apps in that group.
@@ -147,6 +149,31 @@ enum E2EKeys {
         return peerKeys[uid]
     }
 
+    /// Web phase 2: the linked browsers of `uid` (device id -> public key), refreshed like
+    /// `publicKey(of:)`. Empty if they have none. Throws when the server can't be reached.
+    static func devices(of uid: String) throws -> [String: Data] {
+        _ = try publicKey(of: uid)
+        lock.lock(); defer { lock.unlock() }
+        return deviceKeys[uid] ?? [:]
+    }
+
+    /// The key of `uid` whose key id is `keyId`: their phone or one of their linked browsers (a
+    /// message sent from Enclosure Web is sealed with the browser's key). Falls back to the phone
+    /// key when the key id is unknown. Blocking.
+    static func publicKey(of uid: String, keyId: String) throws -> Data? {
+        let phone = try publicKey(of: uid)
+        if keyId.isEmpty { return phone }
+        if let p = phone, E2ECrypto.keyId(p) == keyId { return phone }
+        for attempt in 0..<2 {
+            lock.lock()
+            let found = deviceKeys[uid]?.values.first { E2ECrypto.keyId($0) == keyId }
+            lock.unlock()
+            if let k = found { return k }
+            if attempt == 0 && !fetch([uid]) { break }   // a browser linked just now: look again once
+        }
+        return phone
+    }
+
     /// Cached public key of `uid` (even if due for a refresh), or nil. No network.
     static func cachedPublicKey(of uid: String) -> Data? {
         lock.lock()
@@ -184,6 +211,7 @@ enum E2EKeys {
         request.addEnclosureSession()
         let done = DispatchSemaphore(value: 0)
         var found: [String: Data]?
+        var foundDevices: [String: [String: Data]] = [:]
         URLSession.shared.dataTask(with: request) { data, _, _ in
             defer { done.signal() }
             guard let data = data,
@@ -193,6 +221,14 @@ enum E2EKeys {
             for row in json["data"] as? [[String: Any]] ?? [] {
                 if let u = row["uid"] as? String, let p = (row["pub"] as? String).flatMap({ Data(base64Encoded: $0) }),
                    p.count == 32 { keys[u] = p }
+                // web phase 2: linked browsers
+                guard let u = row["uid"] as? String else { continue }
+                var dm: [String: Data] = [:]
+                for d in row["devices"] as? [[String: Any]] ?? [] {
+                    if let id = d["device"] as? String, id.range(of: "^w[0-9]{1,10}$", options: .regularExpression) != nil,
+                       let p = (d["pub"] as? String).flatMap({ Data(base64Encoded: $0) }), p.count == 32 { dm[id] = p }
+                }
+                foundDevices[u] = dm
             }
             found = keys
         }.resume()
@@ -203,6 +239,7 @@ enum E2EKeys {
         for u in wanted {
             if let new = keys[u] { KeyChangeNotice.seen(u, keyId: E2ECrypto.keyId(new)) }
             peerKeys[u] = keys[u]
+            if let dm = foundDevices[u], !dm.isEmpty { deviceKeys[u] = dm } else { deviceKeys.removeValue(forKey: u) }
             peerFetchedAt[u] = now
             if let k = keys[u] { shared?.set(k.base64EncodedString(), forKey: "e2e_peer_" + u) }
         }

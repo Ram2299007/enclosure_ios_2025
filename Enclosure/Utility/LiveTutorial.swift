@@ -23,6 +23,8 @@ final class LiveTutorial: ObservableObject {
     }
 
     private static let key = "live_tutorial_stage"
+    /// Only a new account (it gave its name on this phone) or Settings → App tutorial shows it.
+    private static let eligibleKey = "live_tutorial_eligible"
 
     @Published private(set) var stage: Stage
     /// Where the marked controls are on screen (global coordinates).
@@ -51,7 +53,14 @@ final class LiveTutorial: ObservableObject {
         stage = Stage(rawValue: UserDefaults.standard.integer(forKey: LiveTutorial.key)) ?? .themeMenu
     }
 
-    var active: Bool { stage != .done }
+    @Published private(set) var eligible = UserDefaults.standard.bool(forKey: LiveTutorial.eligibleKey)
+
+    var active: Bool { eligible && stage != .done }
+
+    private func setEligible(_ on: Bool) {
+        eligible = on
+        UserDefaults.standard.set(on, forKey: LiveTutorial.eligibleKey)
+    }
 
     func set(_ s: Stage) {
         guard s != stage else { return }
@@ -60,7 +69,11 @@ final class LiveTutorial: ObservableObject {
     }
 
     /// Settings → "App tutorial".
-    func restart() { set(.themeMenu) }
+    func restart() { setEligible(true); set(.themeMenu) }
+    /// A new account gave its name ("What's your name?"): the tutorial starts once that dialog closes.
+    func newAccount() { restart() }
+    /// Logged in to an account that already has a name and age: no tutorial.
+    func existingAccount() { setEligible(false); set(.done) }
     func skip() { set(.done) }
 
     // MARK: events from the real controls
@@ -94,6 +107,7 @@ final class LiveTutorial: ObservableObject {
     }
 
     var current: Step? {
+        guard eligible else { return nil }
         switch stage {
         case .themeMenu:
             return Step(target: "menu", step: "Step 1 of 3", title: "Change your theme",
@@ -159,6 +173,8 @@ struct LiveTutorialOverlay: View {
     @State private var shownKey: String?
     /// A dialog / prompt is in front: wait (checked often, UIKit presentations don't publish).
     @State private var blocked = false
+    /// Height of the step card, measured once it is laid out (to keep it on the screen).
+    @State private var cardHeight: CGFloat = 150
     private let tick = Timer.publish(every: 0.4, on: .main, in: .common).autoconnect()
 
     private var key: String? {
@@ -199,7 +215,7 @@ struct LiveTutorialOverlay: View {
             p.addRect(CGRect(origin: .zero, size: size))
             p.addRoundedRect(in: hole, cornerSize: CGSize(width: 16, height: 16))
         }
-        let below = hole.midY < size.height / 2
+        let y = cardY(hole: hole, size: size)
         ZStack(alignment: .topLeading) {
             dim.fill(Color.black.opacity(0.62), style: FillStyle(eoFill: true))
                 .contentShape(dim, eoFill: true)
@@ -209,20 +225,34 @@ struct LiveTutorialOverlay: View {
                 .frame(width: hole.width, height: hole.height)
                 .offset(x: hole.minX, y: hole.minY)
                 .allowsHitTesting(false)
-            VStack(spacing: 0) {
-                if below {
-                    Color.clear.frame(height: hole.maxY + 14).allowsHitTesting(false)
-                    card(s)
-                    Spacer(minLength: 0).allowsHitTesting(false)
-                } else {
-                    Spacer(minLength: 0).allowsHitTesting(false)
-                    card(s)
-                    Color.clear.frame(height: max(0, size.height - hole.minY + 14)).allowsHitTesting(false)
-                }
-            }
-            .frame(width: size.width, height: size.height)
+            card(s)
+                .background(GeometryReader { g in
+                    Color.clear
+                        .onAppear { cardHeight = g.size.height }
+                        .onChange(of: g.size.height) { h in cardHeight = h }
+                })
+                .frame(width: size.width)
+                .offset(y: y)
         }
         .transition(.opacity)
+    }
+
+    /// Top of the card: below or above the lit control where it fits, inside the safe area (status
+    /// bar / Dynamic Island / home indicator kept free). A lit area too big for that (lock screen,
+    /// small phones) gets the card on its roomier side, over its edge, never off the screen.
+    private func cardY(hole: CGRect, size: CGSize) -> CGFloat {
+        let insets = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+            .first?.safeAreaInsets ?? .zero
+        let gap: CGFloat = 14, m: CGFloat = 8
+        let minY = insets.top + m
+        let maxY = max(minY, size.height - insets.bottom - m - cardHeight)
+        let belowY = hole.maxY + gap, aboveY = hole.minY - gap - cardHeight
+        let preferBelow = hole.midY < size.height / 2
+        if preferBelow && belowY <= maxY { return belowY }
+        if !preferBelow && aboveY >= minY { return aboveY }
+        if belowY <= maxY { return belowY }
+        if aboveY >= minY { return aboveY }
+        return (size.height - hole.maxY) > hole.minY ? maxY : minY
     }
 
     private func card(_ s: LiveTutorial.Step) -> some View {

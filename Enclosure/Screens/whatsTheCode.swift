@@ -501,6 +501,8 @@ struct whatsTheCode: View {
                 } else {
                     // Show Android-style custom dialog first, then system permission (required for FCM token / verify API)
                     print("🔑 [FCM_TOKEN] Showing notification permission dialog (custom first)...")
+                    // the home screen does not ask again the same day (it asked right after the login)
+                    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "notifPermissionAskedAt")
                     AndroidStylePermissionManager.shared.requestPermissionWithDialogFromTopVC(for: .notifications) { granted in
                         DispatchQueue.main.async {
                             if granted {

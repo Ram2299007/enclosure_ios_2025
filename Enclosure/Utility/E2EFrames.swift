@@ -26,13 +26,32 @@ enum E2EFrames {
         let theirs: Data?
         do { theirs = try E2EKeys.publicKey(of: to) } catch { throw NotNow() }
         guard let theirs = theirs, let mine = E2EKeys.myPrivateKey() else { return frame }   // old app: plain
+        let aad = E2ECrypto.aad(from: myUid, to: to, id: f["id"] as? String ?? "")
         guard let plain = LocalMessageStore.json(body).map({ Data($0.utf8) }),
-              let env = try? E2ECrypto.seal(plain, aad: E2ECrypto.aad(from: myUid, to: to, id: f["id"] as? String ?? ""),
-                                            sender: mine, receiverPublic: theirs) else {
+              let env = try? E2ECrypto.seal(plain, aad: aad, sender: mine, receiverPublic: theirs) else {
             NSLog("🚫 [E2E] Could not encrypt; sending nothing")
             throw NotNow()
         }
         f["body"] = ["e2e": env]
+        // Web phase 2: a copy for each of their linked browsers ("devs") and for each of mine
+        // ("self", so Enclosure Web shows what this phone sent). Same plaintext and additional
+        // data; each copy is sealed for that browser's own key.
+        let theirDevices: [String: Data], myDevices: [String: Data]
+        do {
+            theirDevices = try E2EKeys.devices(of: to)
+            myDevices = to == myUid ? [:] : try E2EKeys.devices(of: myUid)
+        } catch { throw NotNow() }
+        var devs: [String: Any] = [:], selfCopies: [String: Any] = [:]
+        for (d, k) in theirDevices {
+            guard let e = try? E2ECrypto.seal(plain, aad: aad, sender: mine, receiverPublic: k) else { throw NotNow() }
+            devs[d] = e
+        }
+        for (d, k) in myDevices {
+            guard let e = try? E2ECrypto.seal(plain, aad: aad, sender: mine, receiverPublic: k) else { throw NotNow() }
+            selfCopies[d] = e
+        }
+        if !devs.isEmpty { f["devs"] = devs }
+        if !selfCopies.isEmpty { f["self"] = selfCopies }
         guard let out = LocalMessageStore.json(f) else { throw NotNow() }
         return out
     }
@@ -43,13 +62,17 @@ enum E2EFrames {
         case undecryptable // ack and drop
     }
 
-    static func open(myUid: String, from: String, id: String, body: [String: Any]) -> Opened {
+    /// `to` is the chat the message belongs to: `myUid` for messages sent to me, or the other
+    /// person for a copy of my own message sent from Enclosure Web (web phase 2). The sender key
+    /// is picked by the envelope's key id ("sk"): their phone or one of their browsers.
+    static func open(myUid: String, from: String, to: String? = nil, id: String, body: [String: Any]) -> Opened {
         guard let env = body["e2e"] else { return .body(body) }
         guard let envelope = env as? [String: Any], let mine = E2EKeys.myPrivateKey() else { return .undecryptable }
-        let aad = E2ECrypto.aad(from: from, to: myUid, id: id)
+        let aad = E2ECrypto.aad(from: from, to: to ?? myUid, id: id)
+        let sk = envelope["sk"] as? String ?? ""
         for _ in 0..<2 {
             let theirs: Data?
-            do { theirs = try E2EKeys.publicKey(of: from) } catch { return .notNow }
+            do { theirs = try E2EKeys.publicKey(of: from, keyId: sk) } catch { return .notNow }
             if let theirs = theirs {
                 do {
                     let plain = try E2ECrypto.open(envelope, aad: aad, receiver: mine, senderPublic: theirs)

@@ -241,6 +241,23 @@ final class LocalMessageStore {
         }
     }
 
+    /// Web phase 2 (HistorySync): rows with ts > afterTs, oldest first, at most the newest
+    /// `limit`. Same keys as backupRows (body is the JSON string).
+    func allSince(afterTs: Int64, limit: Int) -> [[String: Any]] {
+        return queue.sync {
+            var out: [[String: Any]] = []
+            query("""
+                SELECT chat_uid, model_id, from_uid, ts, status, body FROM
+                  (SELECT * FROM messages WHERE ts>? ORDER BY ts DESC LIMIT ?) ORDER BY ts
+                """, [afterTs, limit]) { st in
+                func text(_ i: Int32) -> String { sqlite3_column_text(st, i).map { String(cString: $0) } ?? "" }
+                out.append(["chat_uid": text(0), "model_id": text(1), "from_uid": text(2),
+                            "ts": sqlite3_column_int64(st, 3), "status": Int(sqlite3_column_int(st, 4)), "body": text(5)])
+            }
+            return out
+        }
+    }
+
     /// Every message row as stored (body is the JSON string), oldest first.
     func backupRows() -> [[String: Any]] {
         return queue.sync {
