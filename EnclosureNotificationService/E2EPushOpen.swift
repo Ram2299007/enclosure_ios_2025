@@ -31,7 +31,7 @@ enum E2EPushOpen {
         let from = envelope["f"] as? String ?? userInfo["friendUidKey"] as? String ?? ""
         let modelId = userInfo["modelIdPower"] as? String ?? ""
         guard let me = shared?.string(forKey: "e2e_my_uid"), !me.isEmpty, !from.isEmpty, !modelId.isEmpty,
-              let senderPub = shared?.string(forKey: "e2e_peer_" + from).flatMap({ Data(base64Encoded: $0) }),
+              let senderPub = senderKey(shared, from: from, keyId: envelope["sk"] as? String ?? ""),
               let mine = myPrivateKey() else {
             NSLog("ℹ️ [E2E-NSE] No key to open push \(modelId) from \(from)")
             return nil
@@ -64,6 +64,17 @@ enum E2EPushOpen {
             return nil
         }
         return try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: data)
+    }
+
+    /// The sender's phone key, or (a push sent from Enclosure Web) the key of their linked browser
+    /// named by the envelope's key id, as the app saved them ("e2e_peerdev_<uid>").
+    private static func senderKey(_ shared: UserDefaults?, from: String, keyId sk: String) -> Data? {
+        let phone = shared?.string(forKey: "e2e_peer_" + from).flatMap { Data(base64Encoded: $0) }
+        if sk.isEmpty { return phone }
+        if let p = phone, keyId(p) == sk { return p }
+        if let b64 = (shared?.dictionary(forKey: "e2e_peerdev_" + from) as? [String: String])?[sk],
+           let k = Data(base64Encoded: b64), k.count == 32 { return k }
+        return phone
     }
 
     private static func keyId(_ pub: Data) -> String {

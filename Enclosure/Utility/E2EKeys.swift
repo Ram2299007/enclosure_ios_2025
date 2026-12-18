@@ -242,6 +242,10 @@ enum E2EKeys {
             if let dm = foundDevices[u], !dm.isEmpty { deviceKeys[u] = dm } else { deviceKeys.removeValue(forKey: u) }
             peerFetchedAt[u] = now
             if let k = keys[u] { shared?.set(k.base64EncodedString(), forKey: "e2e_peer_" + u) }
+            // Web phase 3: their linked browsers too (key id -> key), so the notification
+            // extension can open a push sent from Enclosure Web.
+            let dev = (foundDevices[u] ?? [:]).values.reduce(into: [String: String]()) { $0[E2ECrypto.keyId($1)] = $1.base64EncodedString() }
+            if dev.isEmpty { shared?.removeObject(forKey: "e2e_peerdev_" + u) } else { shared?.set(dev, forKey: "e2e_peerdev_" + u) }
         }
         return true
     }

@@ -105,6 +105,8 @@ struct LinkedDevicesView: View {
                 showScanner = false
                 if let code = code { approve(code.trimmingCharacters(in: .whitespacesAndNewlines)) }
             }
+            .ignoresSafeArea()   // camera and mask fill the whole screen
+            .preferredColorScheme(.dark)   // white status bar over the camera
         }
         .alert(logoutTarget?.name ?? "", isPresented: Binding(get: { logoutTarget != nil },
                                                                set: { if !$0 { logoutTarget = nil } })) {
@@ -120,8 +122,13 @@ struct LinkedDevicesView: View {
 
     private func startScan() {
         #if targetEnvironment(simulator)
-        // The Simulator has no camera: take the QR text from the clipboard (xcrun simctl pbcopy).
-        if let text = UIPasteboard.general.string { approve(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        // The Simulator has no camera: take the QR text from the clipboard (xcrun simctl pbcopy);
+        // with no code there, the scanner screen opens (black, to check its layout).
+        if let text = UIPasteboard.general.string, text.hasPrefix("enclosure-link:") {
+            approve(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        } else {
+            showScanner = true
+        }
         #else
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: showScanner = true
@@ -247,32 +254,53 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
             view.layer.addSublayer(preview)
         }
 
+        // WhatsApp-style: darkened around a rounded square with white corner marks, back + title
+        // on top, the hint under the square.
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(overlay)
+
         let hint = UILabel()
-        hint.text = "Point your phone at the QR code on web.enclosuremessenger.com"
+        hint.text = "Scan the QR code shown on web.enclosuremessenger.com on your computer"
         hint.textColor = .white
-        hint.font = UIFont(name: "Inter18pt-Medium", size: 15) ?? .systemFont(ofSize: 15)
+        hint.font = UIFont(name: "Inter18pt-Medium", size: 15) ?? .systemFont(ofSize: 15, weight: .medium)
         hint.numberOfLines = 0
         hint.textAlignment = .center
         hint.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(hint)
 
-        let close = UIButton(type: .system)
-        close.setImage(UIImage(systemName: "xmark"), for: .normal)
-        close.tintColor = .white
-        close.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
-        close.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(close)
+        let back = UIButton(type: .system)
+        back.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)), for: .normal)
+        back.tintColor = .white
+        back.accessibilityLabel = "Back"
+        back.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        back.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(back)
+
+        let title = UILabel()
+        title.text = "Scan QR code"
+        title.textColor = .white
+        title.font = UIFont(name: "Inter18pt-SemiBold", size: 19) ?? .systemFont(ofSize: 19, weight: .semibold)
+        title.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(title)
 
         NSLayoutConstraint.activate([
-            hint.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
-            hint.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),
-            hint.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -40),
-            close.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
-            close.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            close.widthAnchor.constraint(equalToConstant: 44),
-            close.heightAnchor.constraint(equalToConstant: 44),
+            overlay.topAnchor.constraint(equalTo: view.topAnchor),
+            overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            back.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
+            back.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
+            back.widthAnchor.constraint(equalToConstant: 44),
+            back.heightAnchor.constraint(equalToConstant: 44),
+            title.centerYAnchor.constraint(equalTo: back.centerYAnchor),
+            title.leadingAnchor.constraint(equalTo: back.trailingAnchor, constant: 6),
+            hint.topAnchor.constraint(equalTo: view.centerYAnchor, constant: overlay.side / 2 + 28),
+            hint.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            hint.widthAnchor.constraint(equalToConstant: overlay.side + 16),
         ])
     }
+
+    private let overlay = ScanOverlay(side: min(UIScreen.main.bounds.width, UIScreen.main.bounds.height) * 0.72)
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
@@ -301,5 +329,45 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
         guard !finished else { return }
         finished = true
         onResult?(code)
+    }
+}
+
+/// The dark mask with a rounded square hole and white corner marks (QRScannerController).
+final class ScanOverlay: UIView {
+    let side: CGFloat
+    private let radius: CGFloat = 22, arm: CGFloat = 34
+
+    init(side: CGFloat) {
+        self.side = side
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        contentMode = .redraw
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func draw(_ rect: CGRect) {
+        let hole = CGRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
+        let mask = UIBezierPath(rect: bounds)
+        mask.append(UIBezierPath(roundedRect: hole, cornerRadius: radius))
+        mask.usesEvenOddFillRule = true
+        UIColor(white: 0, alpha: 0.6).setFill()
+        mask.fill()
+
+        let (l, t, r, b, rr) = (hole.minX, hole.minY, hole.maxX, hole.maxY, radius)
+        let p = UIBezierPath()
+        p.move(to: CGPoint(x: l, y: t + arm)); p.addLine(to: CGPoint(x: l, y: t + rr))
+        p.addQuadCurve(to: CGPoint(x: l + rr, y: t), controlPoint: CGPoint(x: l, y: t)); p.addLine(to: CGPoint(x: l + arm, y: t))
+        p.move(to: CGPoint(x: r - arm, y: t)); p.addLine(to: CGPoint(x: r - rr, y: t))
+        p.addQuadCurve(to: CGPoint(x: r, y: t + rr), controlPoint: CGPoint(x: r, y: t)); p.addLine(to: CGPoint(x: r, y: t + arm))
+        p.move(to: CGPoint(x: r, y: b - arm)); p.addLine(to: CGPoint(x: r, y: b - rr))
+        p.addQuadCurve(to: CGPoint(x: r - rr, y: b), controlPoint: CGPoint(x: r, y: b)); p.addLine(to: CGPoint(x: r - arm, y: b))
+        p.move(to: CGPoint(x: l + arm, y: b)); p.addLine(to: CGPoint(x: l + rr, y: b))
+        p.addQuadCurve(to: CGPoint(x: l, y: b - rr), controlPoint: CGPoint(x: l, y: b)); p.addLine(to: CGPoint(x: l, y: b - arm))
+        p.lineWidth = 5
+        p.lineCapStyle = .round
+        UIColor.white.setStroke()
+        p.stroke()
     }
 }
