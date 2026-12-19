@@ -11,6 +11,8 @@ struct LocationPanelView: View {
     var onSendLive: ((Int, String) -> Void)? = nil
     let onClose: () -> Void
 
+    /// Turn on again together with the "location" background mode in Info.plist.
+    static let liveSharingEnabled = false
     static let liveChoices: [(minutes: Int, label: String)] = [(15, "15 minutes"), (60, "1 hour"), (480, "8 hours")]
     private let live = Color(red: 0.145, green: 0.702, blue: 0.353)
     private let theme = Color(red: 0, green: 0.64, blue: 0.91)
@@ -56,8 +58,12 @@ struct LocationPanelView: View {
 
     private var choices: some View {
         VStack(spacing: 0) {
-            row(icon: "dot.radiowaves.left.and.right", color: live, title: "Share live location",
-                sub: "Your contact sees where you are as you move") { withAnimation { choosingLive = true } }
+            // Sharing live location is off on iOS for now (no "location" background mode, App Review 2.5.4,
+            // Dec 2026); the code stays for later. Live locations from Android still show in the chat.
+            if Self.liveSharingEnabled {
+                row(icon: "dot.radiowaves.left.and.right", color: live, title: "Share live location",
+                    sub: "Your contact sees where you are as you move") { withAnimation { choosingLive = true } }
+            }
             row(icon: "mappin", color: theme, title: "Send your current location",
                 sub: "Accurate to \(accuracy) metres", action: onSendCurrent)
         }

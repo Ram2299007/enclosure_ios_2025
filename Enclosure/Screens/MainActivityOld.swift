@@ -19,6 +19,7 @@ struct MainActivityOld: View {
     /// Height of the logo row above the header curve (for the full-screen fold, see body).
     @State private var logoRowHeight: CGFloat = 0
     @State private var showNameDialog = false
+    @State private var nameDialogKnownName = ""   // Sign in with Apple/Google: the name is not asked again
     @State private var showInviteScreen = false
     @State private var currentBackgroundImage = "bg"
     @State private var currentBackgroundSizeHeight: CGFloat = 128
@@ -483,7 +484,7 @@ struct MainActivityOld: View {
     @ViewBuilder
     private var dialogOverlays: some View {
         if showNameDialog {
-            WhatsYourNameDialog(isPresented: $showNameDialog)
+            WhatsYourNameDialog(isPresented: $showNameDialog, knownName: nameDialogKnownName)
         }
         if showChatLongPressDialog, let selectedChat = selectedChatForDialog {
             chatView.ChatLongPressDialog(
@@ -1239,6 +1240,7 @@ struct MainActivityOld: View {
                             UserDefaults.standard.set(String(age), forKey: Constant.AGE_KEY)
                             if let g = profile?.gender, !g.isEmpty { UserDefaults.standard.set(g, forKey: Constant.GENDER_KEY) }
                         } else {
+                            nameDialogKnownName = ok ? name : ""
                             showNameDialog = true
                         }
                     }

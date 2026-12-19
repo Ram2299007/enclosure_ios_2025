@@ -3,6 +3,9 @@ import UIKit
 
 struct WhatsYourNameDialog: View {
     @Binding var isPresented: Bool
+    /// The name the account already has (Sign in with Apple / Google): then only age and gender are asked,
+    /// never the name again (App Review 4.0).
+    var knownName: String = ""
     @State private var name: String = ""
     @State private var showError: Bool = false
     @State private var isLoading: Bool = false
@@ -30,7 +33,7 @@ struct WhatsYourNameDialog: View {
                 // Dialog box
                 VStack(alignment: .leading, spacing: 0) {
                     // Title
-                    Text("What's your\nname?")
+                    Text(knownName.isEmpty ? "What's your\nname?" : "About\nyou")
                         .font(.custom("Inter18pt-SemiBold", size: 35))
                         .foregroundColor(Color("TextColor"))
                         .lineSpacing(25) // lineHeight 60dp (35sp + 25sp spacing)
@@ -38,14 +41,15 @@ struct WhatsYourNameDialog: View {
                         .padding(.top, 9)
                     
                     // Subtitle
-                    Text("Enter your name here")
+                    Text(knownName.isEmpty ? "Enter your name here" : "Enter your age and gender")
                         .font(.custom("Inter18pt-Regular", size: 16))
                         .foregroundColor(Color(UIColor(red: 0.62, green: 0.65, blue: 0.73, alpha: 1.0))) // #9EA6B9
                         .lineSpacing(8) // lineHeight 24dp (16sp + 8sp spacing)
                         .padding(.leading, 14)
                         .padding(.top, 2)
                     
-                    // TextField
+                    // TextField (not shown when the account already has a name)
+                    if knownName.isEmpty {
                     ZStack(alignment: .leading) {
                         // Background and border
                         RoundedRectangle(cornerRadius: 15)
@@ -99,6 +103,7 @@ struct WhatsYourNameDialog: View {
                             .padding(.leading, 14)
                             .padding(.top, 5)
                     }
+                    }
                     
                     // Age: label left, number input right
                     HStack {
@@ -125,7 +130,7 @@ struct WhatsYourNameDialog: View {
                             .stroke(showAgeError ? Color.red : (isAgeFocused ? Color("TextColor") : Color("gray3")), lineWidth: 1.5)
                     )
                     .padding(.horizontal, 14)
-                    .padding(.top, 14)
+                    .padding(.top, knownName.isEmpty ? 14 : 23)
 
                     if showAgeError {
                         Text("Enter a valid age (1-120)")
@@ -196,8 +201,9 @@ struct WhatsYourNameDialog: View {
         }
         .onAppear {
             // Auto-focus TextField when dialog appears
+            if !knownName.isEmpty { name = knownName }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                isNameFocused = true
+                if knownName.isEmpty { isNameFocused = true } else { isAgeFocused = true }
             }
         }
     }

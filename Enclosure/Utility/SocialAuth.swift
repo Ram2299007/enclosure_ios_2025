@@ -170,7 +170,11 @@ extension SocialAuth: ASAuthorizationControllerDelegate {
                 fail("Apple sign-in failed. Please try again.")
                 return
             }
-            await login(["provider": "apple", "id_token": id, "nonce": appleNonce])
+            // Apple gives the name only on the first sign-in; the server keeps it, so the app never asks for it
+            // (App Review 4.0, Sign in with Apple).
+            let name = c.fullName.map { PersonNameComponentsFormatter().string(from: $0) }?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            await login(["provider": "apple", "id_token": id, "nonce": appleNonce, "full_name": name])
         }
     }
 
