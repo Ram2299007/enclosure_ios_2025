@@ -15,6 +15,8 @@ struct SettingsView: View {
     @State private var blockedCount: Int = 0
     @State private var navigateToBlockedContacts = false
     @State private var navigateToChatBackup = false   // #12
+    @State private var myNumber = ""                  // "Your number: ..." (every account has one)
+    @State private var numberCheckDue = false         // Telegram-like "Is ... still your number?"
     
     // Helper function to hide keyboard
     private func hideKeyboard() {
@@ -51,6 +53,8 @@ struct SettingsView: View {
             Text(alertMessage)
         }
         .onAppear {
+            myNumber = UserDefaults.standard.string(forKey: Constant.PHONE_NUMBERKEY) ?? ""
+            numberCheckDue = NumberCheck.isDue
             loadUserProfile()
             loadBlockedCount()
         }
@@ -79,6 +83,8 @@ struct SettingsView: View {
     // MARK: - Settings Items List
     private var settingsItemsList: some View {
         VStack(spacing: 0) {
+            if numberCheckDue { numberCheckCard }
+
             // Blocked contacts — navigates to full list screen
             AndroidSettingsItem(
                 icon: "nosign",
@@ -92,7 +98,7 @@ struct SettingsView: View {
             AndroidSettingsItem(
                 icon: "accountsvg",
                 title: "Account",
-                subtitle: "Change your phone number"
+                subtitle: myNumber.isEmpty ? "Add your phone number" : "Your number: \(NumberCheck.pretty(myNumber))"
             ) {
                 navigateToAccount = true
             }
@@ -151,12 +157,50 @@ struct SettingsView: View {
         }
     }
     
+    /// Like Telegram, after 30 days away: "Is +91 ... still your number?" No = Change number (same account).
+    private var numberCheckCard: some View {
+        VStack(spacing: 8) {
+            Text("Is \(NumberCheck.pretty(myNumber)) still your number?")
+                .font(.custom("Inter18pt-SemiBold", size: 16)).foregroundColor(Color("TextColor"))
+                .multilineTextAlignment(.center)
+            Text("Keep your number up to date to ensure you can always log into Enclosure.")
+                .font(.custom("Inter18pt-Regular", size: 14)).foregroundColor(Color("TextColor").opacity(0.75))
+                .multilineTextAlignment(.center)
+            HStack(spacing: 12) {
+                numberCheckButton("No") {
+                    NumberCheck.answered()
+                    numberCheckDue = false
+                    navigateToAccount = true
+                }
+                numberCheckButton("Yes") {
+                    NumberCheck.answered()
+                    withAnimation { numberCheckDue = false }
+                }
+            }
+            .padding(.top, 8)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Color("edittextBg")))
+        .padding(.horizontal, 12).padding(.bottom, 10)
+    }
+
+    private func numberCheckButton(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.custom("Inter18pt-SemiBold", size: 15)).foregroundColor(.white)
+                .frame(maxWidth: .infinity).frame(height: 44)
+                .background(Capsule().fill(Color(hex: "#00A3E9")))
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - API Functions (same as before)
     private func loadUserProfile() {
         ApiService.get_profile(uid: Constant.SenderIdMy) { success, response, message in
             DispatchQueue.main.async {
                 if success, let profile = response {
                     userProfile = profile
+                    if !NumberCheck.onProfile(profile.mobile_no) { myNumber = profile.mobile_no }
                     // Only save device_type when it matches get_user_active_chat_list format ("1" or "2"), not UUID
                     if !profile.device_type.isEmpty, (profile.device_type == "1" || profile.device_type == "2") {
                         UserDefaults.standard.set(profile.device_type, forKey: Constant.DEVICE_TYPE_KEY)

@@ -74,8 +74,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                     ? AnyView(NavigationStack { whatsYourNumber() })
                     : which == "login"   // `-openChatBackup login`: the sign-in screen
                     ? AnyView(NavigationStack { OnboardingView() })
-                    : which == "verify"   // `-openChatBackup verify`: "Find your friends" after sign-in
-                    ? AnyView(NavigationStack { VerifyNumberPromptView(fromSettings: true) })
+                    : which == "verify"   // `-openChatBackup verify`: "Add your phone number" (cannot be skipped)
+                    ? AnyView(NavigationStack { VerifyNumberPromptView(fromHome: true) })
+                    : which == "settings"   // `-openChatBackup settings`: Settings (number row, number check card)
+                    ? AnyView(NavigationStack { SettingsView() })
                     : AnyView(NavigationStack { ChatBackupView() })
                 let host = UIHostingController(rootView: view)
                 host.modalPresentationStyle = .fullScreen

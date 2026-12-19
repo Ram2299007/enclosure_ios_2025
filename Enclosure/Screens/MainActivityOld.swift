@@ -20,6 +20,8 @@ struct MainActivityOld: View {
     @State private var logoRowHeight: CGFloat = 0
     @State private var showNameDialog = false
     @State private var nameDialogKnownName = ""   // Sign in with Apple/Google: the name is not asked again
+    @State private var showNumberPrompt = false   // every account has a verified number (NumberCheck)
+    private static var numberCheckedThisRun = false
     @State private var showInviteScreen = false
     @State private var currentBackgroundImage = "bg"
     @State private var currentBackgroundSizeHeight: CGFloat = 128
@@ -1224,6 +1226,19 @@ struct MainActivityOld: View {
                 initialFadeInOpacity = 1.0
             }
             TurnCredentialsProvider.prefetch()
+
+            // Every account has one verified number: an account without one must add it (once per app run)
+            NumberCheck.onHomeShown()
+            if !Self.numberCheckedThisRun {
+                Self.numberCheckedThisRun = true
+                ApiService.get_profile(uid: Constant.SenderIdMy) { ok, profile, _ in
+                    DispatchQueue.main.async {
+                        if ok, let p = profile, NumberCheck.onProfile(p.mobile_no) {
+                            showNumberPrompt = true
+                        }
+                    }
+                }
+            }
             
             // Check if name dialog should be shown (matching Android logic)
             let nameSaved = UserDefaults.standard.string(forKey: "nameSAved") ?? "0"
@@ -1272,6 +1287,13 @@ struct MainActivityOld: View {
         }
         .fullScreenCover(isPresented: $showRestoreBackup) {
             RestoreBackupView { showRestoreBackup = false }
+        }
+        .fullScreenCover(isPresented: $showNumberPrompt, onDismiss: { NumberCheck.fromHome = false }) {
+            NavigationStack { VerifyNumberPromptView(fromHome: true) }
+                .interactiveDismissDisabled()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NumberCheck.added)) { _ in
+            showNumberPrompt = false
         }
         .onReceive(networkMonitor.$isConnected) { isConnected in
             withAnimation(.easeInOut(duration: 0.2)) {

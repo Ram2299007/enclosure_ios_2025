@@ -190,7 +190,9 @@ struct whatsTheCode: View {
 
                     NavigationLink(
                         destination: LockScreen2View(),
-                        isActive: $verifyViewModel.isNavigating
+                        // Number added from home (NumberCheck): the home under it stays, this flow closes
+                        isActive: Binding(get: { verifyViewModel.isNavigating && !NumberCheck.fromHome },
+                                          set: { verifyViewModel.isNavigating = $0 })
                     ) {
                         EmptyView() // Hidden Navigation Link
                     }
@@ -264,6 +266,9 @@ struct whatsTheCode: View {
                         }
                     }
                 }
+            }
+            .onChange(of: verifyViewModel.isNavigating) { done in
+                if done && NumberCheck.fromHome { NotificationCenter.default.post(name: NumberCheck.added, object: nil) }
             }
             .onChange(of: focusedField) { newValue in
                 // Check clipboard when first field gets focus (Android behavior)

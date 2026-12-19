@@ -161,12 +161,13 @@ private struct HeroShape: Shape {
     }
 }
 
-/// After a Google/Apple sign-in (and from Settings): verify a phone number, or skip.
+/// After a Google/Apple sign-in, from home (an account without a number) and from Settings:
+/// every account has one verified phone number, so this cannot be skipped (Settings can go back).
 struct VerifyNumberPromptView: View {
     var fromSettings = false
+    var fromHome = false
     @Environment(\.dismiss) private var dismiss
     @State private var verify = false
-    @State private var goHome = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -176,8 +177,8 @@ struct VerifyNumberPromptView: View {
                         Image(systemName: "person.2.fill").font(.system(size: 40)).foregroundColor(brandBlue)
                             .frame(width: 104, height: 104)
                             .background(Circle().fill(brandBlue.opacity(0.12)))
-                        Text("Find your friends").inter("SemiBold", 28).foregroundColor(Color("TextColor")).padding(.top, 26)
-                        Text("Verify your phone number to find people you know on Enclosure.")
+                        Text("Add your phone number").inter("SemiBold", 28).foregroundColor(Color("TextColor")).padding(.top, 26)
+                        Text("Every Enclosure account has one verified phone number. It also helps people you know find you.")
                             .inter("Regular", 15).foregroundColor(.gray).multilineTextAlignment(.center)
                             .padding(.top, 8).padding(.bottom, 14)
                         row("person.2.fill", "Friends from your contacts", "See who is already on Enclosure")
@@ -190,22 +191,15 @@ struct VerifyNumberPromptView: View {
             LoginButton(title: "Verify number", background: brandNavy, foreground: .white,
                         icon: { Image(systemName: "iphone").foregroundColor(.white) }) {
                 SocialAuth.isLinking = true
+                NumberCheck.fromHome = fromHome
                 verify = true
             }
-            .padding(.horizontal, 24)
-            Button {
-                SocialAuth.isLinking = false
-                if fromSettings { dismiss() } else { goHome = true }
-            } label: {
-                Text("Not now").inter("Medium", 15).foregroundColor(Color("TextColor"))
-                    .frame(maxWidth: .infinity).frame(height: 48).contentShape(Rectangle())
-            }
-            .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 12)
+            .padding(.horizontal, 24).padding(.bottom, 12)
         }
         .background(Color("BackgroundColor").ignoresSafeArea())
-        .navigationBarHidden(true)
+        .navigationBarHidden(!fromSettings)
+        .navigationBarBackButtonHidden(!fromSettings)
         .navigationDestination(isPresented: $verify) { whatsYourNumber() }
-        .navigationDestination(isPresented: $goHome) { LockScreen2View() }
     }
 
     private func row(_ icon: String, _ title: String, _ sub: String) -> some View {
