@@ -13,6 +13,10 @@ extension Notification.Name {
 enum CallSignals {
     static let cancel = "cancel"
     static let decline = "decline"
+    /// Caller -> the callee's browsers (Enclosure Web): a call is ringing (the push reaches only the phone).
+    static let ring = "ring"
+    /// Server -> the callee's other devices: the call was answered or declined on one of them.
+    static let answered = "answered"
     private static let staleSeconds: TimeInterval = 120
 
     static func send(to uid: String, type: String, video: Bool, roomId: String) {

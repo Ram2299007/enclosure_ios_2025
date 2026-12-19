@@ -80,6 +80,8 @@ final class NativeVideoCallSession: ObservableObject {
 
     private func listenForDecline() {
         guard payload.isSender else { return }
+        // Enclosure Web: the callee's linked browsers ring too (the server gives "ring" only to them)
+        CallSignals.send(to: payload.receiverId, type: CallSignals.ring, video: true, roomId: roomId)
         CallSignals.stop(declineToken)
         declineToken = CallSignals.once(type: CallSignals.decline, video: true,
                                         from: payload.receiverId, roomId: roomId) { [weak self] in

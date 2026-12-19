@@ -21,6 +21,7 @@ class VoIPPushManager: NSObject {
     private var voipToken: String?
 
     private var cancelSignalToken: NSObjectProtocol?   // #16h-2: cancel through the realtime inbox
+    private var answeredSignalToken: NSObjectProtocol?   // Enclosure Web: the call was taken on another device
     private var callAnswered = false
 
     private struct PendingCallContext {
@@ -547,11 +548,25 @@ extension VoIPPushManager: PKPushRegistryDelegate {
             // Stop observing after first cancellation
             self.stopObservingRemoveCallNotification()
                 }
+        // Enclosure Web: answered or declined in a linked browser -> stop ringing here, no missed call
+        answeredSignalToken = CallSignals.once(type: CallSignals.answered, video: video, from: nil, roomId: roomId) {
+            self.answeredSignalToken = nil
+            if self.callAnswered { return }
+            NSLog("📞 [VoIP] answered on another device for room=\(roomId)")
+            if let uuid = CallKitManager.shared.getCallUUID(for: roomId) {
+                CallKitManager.shared.endCall(uuid: uuid, reason: .answeredElsewhere)
+            }
+            NotificationCenter.default.post(name: NSNotification.Name("IncomingCallCancelled"), object: nil, userInfo: ["roomId": roomId])
+            self.clearIncomingCallContext(roomId: roomId)
+            self.stopObservingRemoveCallNotification()
+        }
     }
 
     func stopObservingRemoveCallNotification() {
         CallSignals.stop(cancelSignalToken)
         cancelSignalToken = nil
+        CallSignals.stop(answeredSignalToken)
+        answeredSignalToken = nil
     }
     
     /// Called when VoIP token is invalidated (rare)
