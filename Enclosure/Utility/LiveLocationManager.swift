@@ -5,8 +5,6 @@ import CoreLocation
 /// background, with the blue location pill) and changes the live-location message in the chat. Each change is an
 /// end-to-end encrypted "edit" event with live=true; the realtime server only passes it on and never sees where you
 /// are. "Stop sharing" ends it at once; at the end time it just stops. Same as Android LiveLocationService.
-/// iOS: starting a share is off for now (LocationPanelView.liveSharingEnabled, no "location" background mode since
-/// App Review 2.5.4, Dec 2026); this stays for later and still ends shares started before.
 final class LiveLocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     static let shared = LiveLocationManager()
 
