@@ -152,7 +152,9 @@ extension E2EPush {
               let env = (try? JSONSerialization.jsonObject(with: envData)) as? [String: Any],
               let from = env["f"] as? String, !from.isEmpty, let cid = info["cid"] as? String,
               let mine = E2EKeys.myPrivateKey(),
-              let theirs = E2EKeys.cachedPublicKey(of: from) ?? (try? E2EKeys.publicKey(of: from)),
+              // Enclosure Web: a call from a browser is sealed with that browser's key ("sk")
+              let theirs = (env["sk"] as? String).flatMap({ sk in try? E2EKeys.publicKey(of: from, keyId: sk) })
+                ?? E2EKeys.cachedPublicKey(of: from) ?? (try? E2EKeys.publicKey(of: from)),
               let plain = try? E2ECrypto.open(env, aad: callAad(from: from, to: me, cid: cid),
                                               receiver: mine, senderPublic: theirs),
               let inner = (try? JSONSerialization.jsonObject(with: plain)) as? [String: Any] else {
