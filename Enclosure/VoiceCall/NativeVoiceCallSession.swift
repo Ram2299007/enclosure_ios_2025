@@ -109,6 +109,8 @@ final class NativeVoiceCallSession: ObservableObject {
             return
         }
         hasStarted = true
+        // server call log, as Android's call screen does when it opens: 0 = I call, 1 = I answered
+        CallEvents.logToServer(otherUid: payload.receiverId, video: false, flag: payload.isSender ? "0" : "1")
 
         if payload.isSender {
             // Outgoing call: start CallKit for Dynamic Island / green status bar

@@ -13,6 +13,26 @@ enum CallEvents {
     private static let lock = NSLock()
 
     static func isCall(_ modelId: String?) -> Bool { modelId?.hasPrefix(idPrefix) ?? false }
+
+    /// The server call log (Calls / Video Call tabs, also Enclosure Web), as Android writes it:
+    /// create_group_calling with calling_flag 0 = I called, 1 = I answered, 2 = missed;
+    /// call_type 1 = voice, 2 = video; start_time = end_time = now ("hh:mm:ss AM").
+    static func logToServer(otherUid: String, video: Bool, flag: String) {
+        let myUid = UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""
+        guard !myUid.isEmpty, !otherUid.isEmpty, otherUid != myUid else { return }
+        let now = Date()
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.dateFormat = "yyyy-MM-dd"
+        let time = DateFormatter()
+        time.locale = Locale(identifier: "en_US_POSIX")
+        time.dateFormat = "hh:mm:ss a"
+        let t = time.string(from: now)
+        ApiService.create_group_calling(uid: myUid, friendId: otherUid, invitedFriendList: "", date: day.string(from: now),
+                                        startTime: t, callingFlag: flag, endTime: t, callType: video ? "2" : "1") { ok, message in
+            NSLog("📞 [CallLog] create_group_calling flag=\(flag) video=\(video): ok=\(ok) \(message)")
+        }
+    }
     static func isVideo(_ text: String) -> Bool { text.hasPrefix("📹") }
     static func isOngoing(_ text: String) -> Bool { text.contains("Ongoing ") }
     static func isMissed(_ text: String) -> Bool { text.contains("Missed ") }

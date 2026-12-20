@@ -28,6 +28,7 @@ class VoIPPushManager: NSObject {
         let callerName: String
         let callerPhoto: String
         let isVideoCall: Bool
+        var callerUid: String = ""
     }
     private var pendingCallContextByRoomId: [String: PendingCallContext] = [:]
     
@@ -64,13 +65,16 @@ class VoIPPushManager: NSObject {
 }
 
 extension VoIPPushManager {
-    func registerIncomingCallContext(roomId: String, callerName: String, callerPhoto: String, isVideoCall: Bool) {
+    func registerIncomingCallContext(roomId: String, callerName: String, callerPhoto: String, isVideoCall: Bool, callerUid: String = "") {
         let trimmedRoomId = roomId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedRoomId.isEmpty else { return }
+        // keep a caller uid we already know when a later call (notification tap) has none
+        let knownUid = callerUid.isEmpty ? (pendingCallContextByRoomId[trimmedRoomId]?.callerUid ?? "") : callerUid
         pendingCallContextByRoomId[trimmedRoomId] = PendingCallContext(
             callerName: callerName,
             callerPhoto: callerPhoto,
-            isVideoCall: isVideoCall
+            isVideoCall: isVideoCall,
+            callerUid: knownUid
         )
     }
 
@@ -308,7 +312,7 @@ extension VoIPPushManager: PKPushRegistryDelegate {
             return
         }
 
-        registerIncomingCallContext(roomId: roomId, callerName: callerName, callerPhoto: callerPhoto, isVideoCall: isVideoCall)
+        registerIncomingCallContext(roomId: roomId, callerName: callerName, callerPhoto: callerPhoto, isVideoCall: isVideoCall, callerUid: callerUid)
 
         // Persist caller info for callback from native Phone app Recents.
         // Use callerUid (the caller's UID) as friendId so we can look them up later.
@@ -543,6 +547,10 @@ extension VoIPPushManager: PKPushRegistryDelegate {
 
             // Android parity: show missed-call notification when caller cancels while still ringing
             self.showMissedCallNotificationIfPossible(roomId: roomId)
+            // and write it in the server call log (calling_flag 2), as Android does
+            if let ctx = self.pendingCallContextByRoomId[roomId.trimmingCharacters(in: .whitespacesAndNewlines)], !ctx.callerUid.isEmpty {
+                CallEvents.logToServer(otherUid: ctx.callerUid, video: ctx.isVideoCall, flag: "2")
+            }
             self.clearIncomingCallContext(roomId: roomId)
 
             // Stop observing after first cancellation

@@ -95,6 +95,8 @@ final class NativeVideoCallSession: ObservableObject {
         listenForDecline()
         guard !hasStarted else { return }
         hasStarted = true
+        // server call log, as Android's call screen does when it opens: 0 = I call, 1 = I answered
+        CallEvents.logToServer(otherUid: payload.receiverId, video: true, flag: payload.isSender ? "0" : "1")
 
         setupWebRTC()
         setupSignaling()
