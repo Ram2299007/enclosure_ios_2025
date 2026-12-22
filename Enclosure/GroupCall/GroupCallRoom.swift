@@ -41,6 +41,9 @@ final class GroupCallRoom: NSObject, RoomDelegate, @unchecked Sendable {
     private var sfuRoom = ""
     private var myMediaKey = GroupCallRoom.newMediaKey()
     private var lastAsked: [String: Date] = [:]
+    /// Enclosure Web: which key a member uses (key id), when it isn't their phone's. A browser joins with
+    /// its own key: it says so in "want" (kid) and its key messages carry it (sk). Under `lock`.
+    private var keyIdOf: [String: String] = [:]
     private let lock = NSLock()
 
     // MARK: join
@@ -152,6 +155,7 @@ final class GroupCallRoom: NSObject, RoomDelegate, @unchecked Sendable {
 
     func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) {
         guard let id = participant.identity?.stringValue else { return }
+        lock.lock(); keyIdOf[id] = nil; lock.unlock()
         main { self.onLeft?(id) }
         rotateMyKey()
     }
@@ -195,9 +199,10 @@ final class GroupCallRoom: NSObject, RoomDelegate, @unchecked Sendable {
     private func sendMyKey(to identities: [String]) {
         lock.lock(); let key = myMediaKey; let me = myIdentity; let sfu = sfuRoom; lock.unlock()
         for to in identities where !to.isEmpty && to != me {
+            lock.lock(); let kid = keyIdOf[to] ?? ""; lock.unlock()
             DispatchQueue.global(qos: .userInitiated).async {
                 guard let mine = E2EKeys.myPrivateKey(),
-                      let theirs = (try? E2EKeys.publicKey(of: to)) ?? nil,
+                      let theirs = (try? E2EKeys.publicKey(of: to, keyId: kid)) ?? nil,
                       let env = try? E2ECrypto.seal(Data(key.utf8), aad: Self.keyAad(from: me, to: to, sfu: sfu),
                                                     sender: mine, receiverPublic: theirs),
                       let body = LocalMessageStore.json(["v": 1, "t": "key", "env": env]) else {
@@ -220,6 +225,7 @@ final class GroupCallRoom: NSObject, RoomDelegate, @unchecked Sendable {
         guard let msg = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
         switch msg["t"] as? String {
         case "want":
+            if let kid = msg["kid"] as? String, Self.isKeyId(kid) { lock.lock(); keyIdOf[from] = kid; lock.unlock() }
             sendMyKey(to: [from])
         case "key":
             guard let env = msg["env"] as? [String: Any] else { return }
@@ -227,8 +233,10 @@ final class GroupCallRoom: NSObject, RoomDelegate, @unchecked Sendable {
             DispatchQueue.global(qos: .userInitiated).async {
                 guard let mine = E2EKeys.myPrivateKey() else { return }
                 let aad = Self.keyAad(from: from, to: me, sfu: sfu)
+                // their phone, or the browser they joined from (Enclosure Web): the sender key id says which
+                let sk = (env["sk"] as? String).flatMap { Self.isKeyId($0) ? $0 : nil } ?? ""
                 func open() -> Data? {
-                    guard let theirs = (try? E2EKeys.publicKey(of: from)) ?? nil else { return nil }
+                    guard let theirs = (try? E2EKeys.publicKey(of: from, keyId: sk)) ?? nil else { return nil }
                     return try? E2ECrypto.open(env, aad: aad, receiver: mine, senderPublic: theirs)
                 }
                 var key = open()
@@ -237,6 +245,7 @@ final class GroupCallRoom: NSObject, RoomDelegate, @unchecked Sendable {
                     NSLog("⚠️ [GroupCall] bad media key from \(from)")
                     return
                 }
+                if !sk.isEmpty { self.lock.lock(); self.keyIdOf[from] = sk; self.lock.unlock() }   // seal ours for that key too
                 self.keyProvider.setKey(key: s, participantId: from, index: 0)
                 NSLog("🔐 [GroupCall] media key from \(from) set")
             }
@@ -263,6 +272,8 @@ final class GroupCallRoom: NSObject, RoomDelegate, @unchecked Sendable {
         keyProvider.setKey(key: key, participantId: me, index: 0)
         sendMyKey(to: room.remoteParticipants.keys.map(\.stringValue))
     }
+
+    private static func isKeyId(_ s: String) -> Bool { s.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil }
 
     private static func keyAad(from: String, to: String, sfu: String) -> Data {
         E2ECrypto.aad(from: from, to: to, id: "callkey:" + sfu)
