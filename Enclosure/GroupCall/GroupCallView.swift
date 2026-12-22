@@ -147,11 +147,159 @@ final class GroupCallController: ObservableObject {
 
 struct GroupCallView: View {
     @ObservedObject var model: GroupCallController
+    @State private var connectedAt: Date?
 
     var body: some View {
+        if model.video { videoBody } else { voiceBody }
+    }
+
+    // MARK: - Voice: the 1:1 voice call screen's look (NativeVoiceCallScreen), Android same
+    private var others: [GroupCallController.Member] { model.members.filter { !$0.id.isEmpty } }
+
+    private var voiceBody: some View {
+        let top = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first?.windows.first?.safeAreaInsets.top ?? 47
+        return ZStack {
+            Color.black.ignoresSafeArea()
+            if let bg = UIImage(named: "callnewmodernbg") {
+                Image(uiImage: bg).resizable().scaledToFill().ignoresSafeArea()
+            }
+            VStack(spacing: 0) {
+                Spacer().frame(height: 180)
+                HStack(spacing: -22) {
+                    ForEach(Array(others.prefix(4))) { m in
+                        avatar(m).frame(width: others.count <= 1 ? 120 : 96, height: others.count <= 1 ? 120 : 96)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(Color(red: 1/255, green: 18/255, blue: 36/255), lineWidth: 3))
+                    }
+                }
+                Text(others.isEmpty ? "Group call" : others.map { $0.name.isEmpty ? "Member" : $0.name }.joined(separator: ", "))
+                    .font(.system(size: 28, weight: .bold)).foregroundColor(.white)
+                    .lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 24)
+                    .padding(.top, 24)
+                if let at = connectedAt {
+                    TimelineView(.periodic(from: at, by: 1)) { ctx in
+                        let sec = Int(ctx.date.timeIntervalSince(at))
+                        Text(String(format: "%02d:%02d", sec / 60, sec % 60))
+                            .font(.system(size: 16)).foregroundColor(.white.opacity(0.5)).monospacedDigit()
+                    }
+                    .padding(.top, 8)
+                }
+                Text(others.isEmpty ? "Connecting..." : "\(others.count + 1) people · 🔒 End-to-end encrypted")
+                    .font(.system(size: 16)).foregroundColor(.white.opacity(0.5)).padding(.top, 8)
+                Spacer()
+            }
+            VStack {
+                HStack {
+                    topButton(asset: "back_arrow", fallback: "chevron.left") { GroupCallPresenter.minimise() }
+                        .accessibilityLabel("Back to chats")
+                    Spacer()
+                    topButton(asset: "add_member", fallback: "person.badge.plus") { model.showAddMember = true }
+                }
+                .padding(.horizontal, 22).padding(.top, 20 + top)
+                Spacer()
+            }
+            VStack {
+                Spacer()
+                HStack(spacing: 0) {
+                    labelled("Mute") {
+                        voiceButton(asset: model.micOn ? "mic" : "mic_muted",
+                                    fallback: model.micOn ? "mic.fill" : "mic.slash.fill", on: !model.micOn) { model.toggleMic() }
+                    }
+                    labelled("End Call") {
+                        Button { model.leave() } label: {
+                            ZStack {
+                                Circle().fill(Color(red: 244/255, green: 67/255, blue: 54/255)).frame(width: 65, height: 65)
+                                    .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+                                icon("end_call", "phone.down.fill")
+                            }
+                        }
+                    }
+                    labelled("Speaker") {
+                        voiceButton(asset: "speaker", fallback: "speaker.wave.3.fill", on: model.speakerOn) { model.toggleSpeaker() }
+                    }
+                }
+                .padding(.horizontal, 24).padding(.bottom, 80)
+            }
+        }
+        .ignoresSafeArea()
+        .onChange(of: others.count) { n in
+            if n > 0 && connectedAt == nil { connectedAt = Date() }
+        }
+        .onAppear { if !others.isEmpty && connectedAt == nil { connectedAt = Date() } }
+        .sheet(isPresented: $model.showAddMember) {
+            AddMemberSheet(roomId: model.callRoomId, isVideoCall: false, currentReceiverId: "")
+        }
+    }
+
+    private func avatar(_ m: GroupCallController.Member) -> some View {
+        CachedAsyncImage(url: URL(string: m.photo)) { img in
+            img.resizable().scaledToFill()
+        } placeholder: {
+            ZStack {
+                Circle().fill(Color(red: 0.13, green: 0.59, blue: 0.95))
+                Text(String((m.name.isEmpty ? "?" : m.name).prefix(1)).uppercased())
+                    .font(.system(size: 36, weight: .semibold, design: .rounded)).foregroundColor(.white)
+            }
+        }
+    }
+
+    private func icon(_ asset: String, _ fallback: String) -> some View {
+        Group {
+            if let img = UIImage(named: asset) {
+                Image(uiImage: img).resizable().renderingMode(.template).frame(width: 28, height: 28).foregroundColor(.white)
+            } else {
+                Image(systemName: fallback).font(.system(size: 22)).foregroundColor(.white)
+            }
+        }
+    }
+
+    private func labelled<V: View>(_ label: String, @ViewBuilder _ content: () -> V) -> some View {
+        VStack(spacing: 12) {
+            content()
+            Text(label).font(.system(size: 13)).foregroundColor(.white.opacity(0.5))
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func voiceButton(asset: String, fallback: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(on ? Color(hex: Constant.themeColor).opacity(0.7) : Color.white.opacity(0.1))
+                    .frame(width: 65, height: 65)
+                icon(asset, fallback)
+            }
+        }
+    }
+
+    private func topButton(asset: String, fallback: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(Color.white.opacity(0.1)).frame(width: 44, height: 44)
+                if let img = UIImage(named: asset) {
+                    Image(uiImage: img).resizable().renderingMode(.template).frame(width: 24, height: 24).foregroundColor(.white)
+                } else {
+                    Image(systemName: fallback).font(.system(size: 18, weight: .medium)).foregroundColor(.white)
+                }
+            }
+        }
+    }
+
+    // MARK: - Video: grid of tiles
+    private var videoBody: some View {
         ZStack {
             Color(red: 0.06, green: 0.08, blue: 0.09).ignoresSafeArea()
             VStack(spacing: 8) {
+                ZStack(alignment: .leading) {
+                    // Back to the app: the call goes on, a bar on the main screen brings it back (Android same)
+                    Button { GroupCallPresenter.minimise() } label: {
+                        Image(systemName: "chevron.down").foregroundColor(.white).font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .padding(.leading, 8)
+                    .accessibilityLabel("Back to chats")
+                    Color.clear.frame(height: 44)
+                }
                 VStack(spacing: 2) {
                     Text(model.status).foregroundColor(.white).font(.system(size: 15))
                     Text("🔒 End-to-end encrypted").foregroundColor(.white.opacity(0.7)).font(.system(size: 12))
@@ -230,9 +378,43 @@ struct GroupCallView: View {
 
 /// Shows the group call above everything in its own window, so it doesn't depend on which
 /// sheet or full-screen cover the 1:1 call used (that one is being dismissed at the same time).
+/// Whether a group call goes on behind the app (its screen minimised): the main screen shows a bar.
+final class GroupCallBarState: ObservableObject {
+    static let shared = GroupCallBarState()
+    @Published var minimised = false
+    @Published var micOn = true
+    var video = false
+    var startedAt = Date()
+}
+
 enum GroupCallPresenter {
     private static var window: UIWindow?
+    private static var model: GroupCallController?
     private(set) static var isActive = false
+
+    /// Hide the call screen; the call goes on.
+    static func minimise() {
+        DispatchQueue.main.async {
+            guard let w = window else { return }
+            w.isHidden = true
+            GroupCallBarState.shared.micOn = model?.micOn ?? true
+            GroupCallBarState.shared.minimised = true
+        }
+    }
+
+    /// Back to the call screen (the bar on the main screen).
+    static func restore() {
+        DispatchQueue.main.async {
+            GroupCallBarState.shared.minimised = false
+            window?.isHidden = false
+            window?.makeKeyAndVisible()
+        }
+    }
+
+    static func toggleMic() {
+        model?.toggleMic()
+        GroupCallBarState.shared.micOn = model?.micOn ?? true
+    }
 
     static func start(callRoomId: String, myPeerId: String, video: Bool, others: [GroupCallPresence.Peer]) {
         DispatchQueue.main.async {
@@ -248,6 +430,10 @@ enum GroupCallPresenter {
             w.rootViewController = UIHostingController(rootView: GroupCallView(model: model))
             w.makeKeyAndVisible()
             window = w
+            self.model = model
+            GroupCallBarState.shared.video = video
+            GroupCallBarState.shared.startedAt = Date()
+            GroupCallBarState.shared.minimised = false
             isActive = true
             UIApplication.shared.isIdleTimerDisabled = true
             model.start()
@@ -258,8 +444,69 @@ enum GroupCallPresenter {
         DispatchQueue.main.async {
             window?.isHidden = true
             window = nil
+            model = nil
+            GroupCallBarState.shared.minimised = false
             isActive = false
             UIApplication.shared.isIdleTimerDisabled = false
         }
+    }
+}
+
+
+/// The main screen's bar while a group call goes on behind the app (like ActiveCallBannerView).
+struct GroupCallBannerView: View {
+    @ObservedObject var state = GroupCallBarState.shared
+    @State private var now = Date()
+    @State private var pulsing = false
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let themeColor = Color(hex: Constant.themeColor)
+
+    private var statusBarHeight: CGFloat {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first?.windows.first?.safeAreaInsets.top ?? 47
+    }
+
+    private var elapsed: String {
+        let s = max(0, Int(now.timeIntervalSince(state.startedAt)))
+        return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+
+    var body: some View {
+        Button { GroupCallPresenter.restore() } label: {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: statusBarHeight)
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle().fill(Color.green.opacity(0.3)).frame(width: 20, height: 20)
+                            .scaleEffect(pulsing ? 1.4 : 1.0).opacity(pulsing ? 0 : 0.6)
+                        Circle().fill(Color.green).frame(width: 10, height: 10)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(state.video ? "Group video call" : "Group voice call")
+                            .font(.custom("Inter18pt-SemiBold", size: 14)).foregroundColor(.white).lineLimit(1)
+                        Text("Connected · \(elapsed)")
+                            .font(.custom("Inter18pt-Medium", size: 11)).foregroundColor(.white.opacity(0.7)).monospacedDigit()
+                    }
+                    Spacer()
+                    Button { GroupCallPresenter.toggleMic() } label: {
+                        ZStack {
+                            Circle().fill(state.micOn ? Color.white.opacity(0.15) : themeColor.opacity(0.7)).frame(width: 34, height: 34)
+                            Image(systemName: state.micOn ? "mic.fill" : "mic.slash.fill").font(.system(size: 14)).foregroundColor(.white)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    Text("RETURN").font(.custom("Inter18pt-Bold", size: 10)).foregroundColor(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color.white.opacity(0.15)).clipShape(Capsule())
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            .background(Color(hex: "#011224").overlay(
+                LinearGradient(colors: [themeColor.opacity(0.15), Color.clear], startPoint: .leading, endPoint: .trailing)))
+        }
+        .buttonStyle(.plain)
+        .ignoresSafeArea(.container, edges: .top)
+        .onReceive(timer) { now = $0 }
+        .onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulsing = true } }
     }
 }

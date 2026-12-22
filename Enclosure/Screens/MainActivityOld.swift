@@ -114,6 +114,7 @@ struct MainActivityOld: View {
     
     // Active call banner (WhatsApp-like) — observe ActiveCallManager for ongoing call
     @ObservedObject private var activeCallManager = ActiveCallManager.shared
+    @ObservedObject private var groupCallBar = GroupCallBarState.shared
     @State private var showActiveCallScreen = false
     @State private var showVideoCallFromPiP = false
     
@@ -752,6 +753,9 @@ struct MainActivityOld: View {
                     }
                 }
                 #endif
+                if groupCallBar.minimised {
+                    GroupCallBannerView()
+                }
 
                 // Home header: always in the layout. Full screen folds it up from the top into the
                 // status strip in the same animation as the tab's "<" row and list (Android: one
