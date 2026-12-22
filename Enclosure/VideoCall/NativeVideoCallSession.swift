@@ -508,7 +508,11 @@ extension NativeVideoCallSession: CallSignalingDelegate {
     func signalingService(_ service: CallSignalingService, peerJoined peerId: String, name: String, photo: String) {
         NSLog("👤 [VideoSession] Peer joined: \(peerId) (\(name))")
         DispatchQueue.main.async { [weak self] in
-            self?.callerName = name
+            // The name I saved for them (shown when the call started) wins over the name they set
+            // themselves; theirs only fills in when we had none.
+            if let self = self, !name.isEmpty, self.callerName.isEmpty || self.callerName == "Unknown" {
+                self.callerName = name
+            }
         }
         // Sender creates the offer immediately; receiver waits for it via didReceiveOffer.
         if payload.isSender {
