@@ -174,8 +174,8 @@ struct GroupCallView: View {
                     }
                 }
                 Text(others.isEmpty ? "Group call" : others.map { $0.name.isEmpty ? "Member" : $0.name }.joined(separator: ", "))
-                    .font(.system(size: 28, weight: .bold)).foregroundColor(.white)
-                    .lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 24)
+                    .font(.system(size: others.count > 1 ? 22 : 28, weight: .bold)).foregroundColor(.white)
+                    .lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center).padding(.horizontal, 24)
                     .padding(.top, 24)
                 if let at = connectedAt {
                     TimelineView(.periodic(from: at, by: 1)) { ctx in
