@@ -495,6 +495,16 @@ struct GroupChattingScreen: View {
                 wasGalleryPickerOpenBeforeCamera = false
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .groupHistoryUpdated)) { n in
+            // My group message saved by another path (sent from Enclosure Web): show it now.
+            guard (n.userInfo?["groupId"] as? String) == group.groupId,
+                  let mid = n.userInfo?["modelId"] as? String,
+                  !messages.contains(where: { $0.id == mid }),
+                  let row = LocalMessageStore.shared.getMessage(chatUid: ChatSync.groupChat(group.groupId), modelId: mid),
+                  let m = try? parseGroupMessageFromDict(row, messageId: mid) else { return }
+            if let ts = (row["timestamp"] as? NSNumber)?.int64Value { groupTsById[mid] = ts }
+            messages = sortedByTime(messages + [m])
+        }
         .onAppear {
             if messageText.isEmpty { messageText = ChatDrafts.get(ChatDrafts.group(group.groupId)) }   // the draft comes back
             // Load pending messages from SQLite first (matching Android loadPendingMessages on onResume)

@@ -79,6 +79,28 @@ final class InboxClient {
 
     // MARK: - Connection (queue)
 
+    /// My group message sent from Enclosure Web: the copy for my devices is a 1:1 message
+    /// (forwaredKey groupKey + groupId). Also keep it in this phone's group history, where the
+    /// group screen reads my messages from.
+    private func saveWebGroupCopy(_ body: [String: Any], id: String, ts: Int64) {
+        let groupId = body["groupId"] as? String ?? (body["groupId"] as? NSNumber)?.stringValue ?? ""
+        guard !groupId.isEmpty, body["forwaredKey"] as? String == "groupKey" else { return }
+        var b = body
+        let modelId = (b["modelId"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
+        b["receiverUid"] = groupId
+        if b["createdBy"] == nil { b["createdBy"] = "" }
+        if let d = b["currentDate"] as? String, d.hasPrefix(":") { b["currentDate"] = String(d.dropFirst()) }
+        for k in ["imageWidth", "imageHeight", "aspectRatio"] {
+            if let n = b[k] as? NSNumber { b[k] = n.stringValue }
+        }
+        b["active"] = 1
+        ChatSync.groupMessageSaved(groupId: groupId, modelId: modelId, body: b, ts: ts)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .groupHistoryUpdated, object: nil,
+                                            userInfo: ["groupId": groupId, "modelId": modelId])
+        }
+    }
+
     private func connectIfNeeded() {
         guard !isOpen, !connecting else { return }
         let token = UserDefaults.standard.string(forKey: "SESSION_TOKEN") ?? ""
@@ -294,6 +316,7 @@ final class InboxClient {
                 store.put(chatUid: chat, modelId: id, fromUid: from, ts: ts,
                           status: mine ? LocalMessageStore.statusSent : LocalMessageStore.statusReceived, body: body)
                 chats.insert(chat)
+                if mine { saveWebGroupCopy(body, id: id, ts: ts) }
             case "delivered":
                 if let mid = body["id"] as? String { store.setStatus(modelId: mid, status: LocalMessageStore.statusDelivered) }
             case "reaction":
