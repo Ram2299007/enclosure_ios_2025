@@ -141,6 +141,28 @@ extension E2EPush {
     /// Opens "e2c" of a received call push into the usual keys. Without "e2c" it returns the
     /// push unchanged; if it can't be opened, "roomId" is left out. The caller's uid (proven
     /// by the AAD) fills "uid"/"incoming" when the push lacks them (Android VoIP pushes).
+    /// The caller's key for a call push. A push can wake the app before its network is up
+    /// (DNS fails for a moment), so a failed lookup is tried again, for at most ~4 s (this runs
+    /// on the PushKit queue), instead of dropping the call. Android same (E2EPush.callerKey).
+    private static func callerKey(from: String, keyId: String?) -> Data? {
+        let started = Date()
+        var wait: TimeInterval = 0
+        while true {
+            if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+            do {
+                if let sk = keyId, !sk.isEmpty, let k = try E2EKeys.publicKey(of: from, keyId: sk) { return k }
+                if let k = E2EKeys.cachedPublicKey(of: from) { return k }
+                return try E2EKeys.publicKey(of: from)
+            } catch {
+                NSLog("⚠️ [E2E] Caller key lookup failed, trying again: \(error.localizedDescription)")
+                wait = wait == 0 ? 0.7 : wait * 2
+                if Date().timeIntervalSince(started) + wait > 4 {
+                    return E2EKeys.cachedPublicKey(of: from)
+                }
+            }
+        }
+    }
+
     static func openCall(_ info: [AnyHashable: Any]) -> [AnyHashable: Any] {
         guard let e2c = info["e2c"] as? String, !e2c.isEmpty else { return info }
         var out = info
@@ -153,8 +175,7 @@ extension E2EPush {
               let from = env["f"] as? String, !from.isEmpty, let cid = info["cid"] as? String,
               let mine = E2EKeys.myPrivateKey(),
               // Enclosure Web: a call from a browser is sealed with that browser's key ("sk")
-              let theirs = (env["sk"] as? String).flatMap({ sk in try? E2EKeys.publicKey(of: from, keyId: sk) })
-                ?? E2EKeys.cachedPublicKey(of: from) ?? (try? E2EKeys.publicKey(of: from)),
+              let theirs = callerKey(from: from, keyId: env["sk"] as? String),
               let plain = try? E2ECrypto.open(env, aad: callAad(from: from, to: me, cid: cid),
                                               receiver: mine, senderPublic: theirs),
               let inner = (try? JSONSerialization.jsonObject(with: plain)) as? [String: Any] else {
