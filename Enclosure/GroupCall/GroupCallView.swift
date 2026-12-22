@@ -26,6 +26,8 @@ final class GroupCallController: ObservableObject {
     private let presence: GroupCallPresence
     private let room = GroupCallRoom()
     private var people: [String: (name: String, photo: String)] = [:]
+    /// The names I saved (my chat list), as on the 1:1 call screens; they win over people's own names.
+    private var saved: [String: String] = [:]
     private var ended = false
     private var sawSomeone = false
     private var aloneWork: DispatchWorkItem?
@@ -42,15 +44,26 @@ final class GroupCallController: ObservableObject {
         members = [Member(id: "", name: "You", photo: myPhoto)]
         for p in others where !p.uid.isEmpty { people[p.uid] = (p.name, p.photo) }
         wire()
+        ChatCacheManager.shared.fetchChats { [weak self] chats in
+            guard let self = self else { return }
+            for c in chats where !c.uid.isEmpty && !c.fullName.trimmingCharacters(in: .whitespaces).isEmpty {
+                self.saved[c.uid] = c.fullName
+            }
+            for (uid, p) in self.people { self.people[uid] = (self.saved[uid] ?? p.name, p.photo) }
+            for i in self.members.indices where !self.members[i].id.isEmpty {
+                if let n = self.saved[self.members[i].id] { self.members[i].name = n }
+            }
+        }
     }
 
     func start() {
         presence.onPeers = { [weak self] peers in
             guard let self = self else { return }
             for p in peers where !p.uid.isEmpty && (self.people[p.uid]?.name ?? "").isEmpty {
-                self.people[p.uid] = (p.name, p.photo)
+                let name = self.saved[p.uid] ?? p.name
+                self.people[p.uid] = (name, p.photo)
                 if let i = self.members.firstIndex(where: { $0.id == p.uid }) {
-                    self.members[i].name = p.name
+                    self.members[i].name = name
                     self.members[i].photo = p.photo
                 }
             }
