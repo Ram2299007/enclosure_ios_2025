@@ -37,6 +37,7 @@ enum HistorySync {
         var cur: [[String: Any]] = []
         var size = 0
         for r in rows {
+            if let chat = r["chat_uid"] as? String, chat.hasPrefix("grp:") { continue }   // our group history: the browser shows groups from the 1:1 copies
             guard let bodyJson = r["body"] as? String, let body = LocalMessageStore.dict(bodyJson) else { continue }
             let item: [String: Any] = ["chat": r["chat_uid"] ?? "", "id": r["model_id"] ?? "",
                                        "from": r["from_uid"] ?? "", "ts": r["ts"] ?? 0,
