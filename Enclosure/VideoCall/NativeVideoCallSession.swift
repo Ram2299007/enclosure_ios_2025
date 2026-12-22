@@ -49,6 +49,7 @@ final class NativeVideoCallSession: ObservableObject {
 
     private var hasStarted = false
     private var isCallEnded = false
+    private var peerSeen = false   // someone else has been in the room
     fileprivate var movedToGroup = false   // #19
     private var removeCallNotificationSent = false
     private var disconnectWorkItem: DispatchWorkItem?
@@ -92,6 +93,15 @@ final class NativeVideoCallSession: ObservableObject {
     }
 
     func start() {
+        // Answered after the caller already hung up: they are not in the room and never come. End
+        // instead of staying on "Connecting..." (the caller joins before ringing, so 15 s is plenty).
+        if !payload.isSender {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+                guard let self = self, !self.isCallEnded, !self.isCallConnected, !self.peerSeen else { return }
+                NSLog("📞 [Session] Nobody in room \(self.roomId): the caller already left")
+                self.endCall()
+            }
+        }
         listenForDecline()
         guard !hasStarted else { return }
         hasStarted = true
@@ -507,6 +517,7 @@ extension NativeVideoCallSession: CallSignalingDelegate {
 
     func signalingService(_ service: CallSignalingService, peerJoined peerId: String, name: String, photo: String) {
         NSLog("👤 [VideoSession] Peer joined: \(peerId) (\(name))")
+        DispatchQueue.main.async { [weak self] in self?.peerSeen = true }
         DispatchQueue.main.async { [weak self] in
             // The name I saved for them (shown when the call started) wins over the name they set
             // themselves; theirs only fills in when we had none.
