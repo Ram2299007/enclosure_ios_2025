@@ -21,6 +21,8 @@ struct StoryViewerView: View {
     @State private var currentIndex: Int
     @State private var elapsed: Double = 0
     @State private var isPaused = false
+    /// Where a text story's text is on screen (global): a tap there opens its link, if it has one.
+    @State private var storyTextFrame: CGRect = .zero
     @State private var replyText = ""
     @FocusState private var isReplyFocused: Bool
     @State private var player: AVPlayer? = nil
@@ -110,6 +112,19 @@ struct StoryViewerView: View {
                 isPaused = pressing
                 if pressing { player?.pause() } else { player?.play() }
             }, perform: {})
+
+            // ── A text story's link: a tap on its text opens it (the text itself is under the tap zones) ──
+            if let story = currentStory, story.storyType == "text", storyTextFrame != .zero,
+               let url = Self.firstLink(story.textContent) {
+                GeometryReader { g in
+                    let o = g.frame(in: .global).origin
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .frame(width: storyTextFrame.width, height: storyTextFrame.height)
+                        .position(x: storyTextFrame.midX - o.x, y: storyTextFrame.midY - o.y)
+                        .onTapGesture { UIApplication.shared.open(url) }
+                }
+            }
 
             // ── Caption overlay (interactive — must be outside allowsHitTesting(false)) ──
             if let story = currentStory,
@@ -362,12 +377,18 @@ struct StoryViewerView: View {
                 // Amber solid (#FFC107) needs dark text; parse hex from bg_color
                 let solidHex = story.bgColor.split(separator: ":").first.map(String.init) ?? story.bgColor
                 let isLight = story.bgType == "solid" && solidHex.lowercased() == "#ffc107"
-                Text(story.textContent)
+                // links in the text's own colour, underlined: a theme colour can vanish on the background
+                Text(OfficialAccount.linked(story.textContent, from: ownerUid, linkColor: isLight ? .black : .white))
                     .font(storyRoyalFonts[fontIndex].typingFont(scale: scale))
                     .foregroundColor(isLight ? .black : .white)
                     .multilineTextAlignment(.center)
                     .padding(40)
                     .shadow(color: .black.opacity(0.4), radius: 4)
+                    .background(GeometryReader { g in
+                        Color.clear
+                            .onAppear { storyTextFrame = g.frame(in: .global) }
+                            .onChange(of: g.frame(in: .global)) { storyTextFrame = $0 }
+                    })
             }
         } else if let item = story.mediaItems.first {
             if item.isVideo {
@@ -660,6 +681,12 @@ struct StoryViewerView: View {
         } else {
             dismiss()
         }
+    }
+
+    /// The first web link of a text, as OfficialAccount.linked marks it.
+    static func firstLink(_ text: String) -> URL? {
+        let a = OfficialAccount.linked(text, from: "")
+        return a.runs.lazy.compactMap { $0.link }.first
     }
 
     private func goToPrevious() {

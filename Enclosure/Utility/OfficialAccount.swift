@@ -23,9 +23,37 @@ enum OfficialAccount {
 
     private static let handle = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9._])@([A-Za-z0-9._]{1,30})")
 
-    /// Text of a message: from the official account, @powerfulnext and @Enclosureforworld link to Instagram (only these two).
-    static func linked(_ text: String, from senderUid: String) -> AttributedString {
+    /// http(s)://…, www.… and bare domains like enclosure.com/x (the same rules as Android LinkTextView and the web).
+    private static let webLink = try? NSRegularExpression(
+        pattern: "\\b((?:https?://|www\\.)[^\\s<>\"]+|[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:com|in|org|net|io|co|app|dev|me|ai|info|edu|gov|uk|us|ly|gl|be|tv)(?:/[^\\s<>\"]*)?)",
+        options: [.caseInsensitive])
+    private static let trailing = CharacterSet(charactersIn: ".,;:!?)]'\"")
+
+    /// Links in `text` become tappable (they open in the browser), in `color` (the theme colour when nil), underlined.
+    static func addWebLinks(_ a: inout AttributedString, _ text: String, color: Color? = nil) {
+        guard let re = webLink else { return }
+        let ns = text as NSString
+        let tint = color ?? Color(hex: Constant.themeColor)
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            var r = m.range
+            if r.location > 0 && ns.character(at: r.location - 1) == 64 { continue }   // "@": part of an e-mail address
+            var t = ns.substring(with: r)
+            while let last = t.unicodeScalars.last, trailing.contains(last) { t.removeLast(); r.length -= 1 }
+            guard r.length > 0 else { continue }
+            let lower = t.lowercased()
+            let href = lower.hasPrefix("http://") || lower.hasPrefix("https://") ? t : "https://" + t
+            guard let url = URL(string: href), let sr = Range(r, in: text), let ar = Range(sr, in: a) else { continue }
+            a[ar].link = url
+            a[ar].foregroundColor = tint
+            a[ar].underlineStyle = .single
+        }
+    }
+
+    /// Text of a message or caption: web links open in the browser (theme colour); from the official account,
+    /// @powerfulnext and @Enclosureforworld link to Instagram (only these two).
+    static func linked(_ text: String, from senderUid: String, linkColor: Color? = nil) -> AttributedString {
         var a = AttributedString(text)
+        addWebLinks(&a, text, color: linkColor)
         guard Self.is(senderUid), text.contains("@"), let re = handle else { return a }
         let ns = text as NSString
         for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
