@@ -244,7 +244,6 @@ struct whatsTheCode: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .background(NavigationGestureEnabler())
             .onAppear {
-                checkClipboardForOTP()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     focusedField = 0
                 }
@@ -268,14 +267,6 @@ struct whatsTheCode: View {
             }
             .onChange(of: verifyViewModel.isNavigating) { done in
                 if done && NumberCheck.fromHome { NotificationCenter.default.post(name: NumberCheck.added, object: nil) }
-            }
-            .onChange(of: focusedField) { newValue in
-                // Check clipboard when first field gets focus (Android behavior)
-                if newValue == 0 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        checkClipboardForOTP()
-                    }
-                }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("FCMTokenReceived"))) { notification in
                 if let token = notification.object as? String, !token.isEmpty {
@@ -727,38 +718,6 @@ struct whatsTheCode: View {
         topVC.present(alert, animated: true)
     }
     
-    /// A copied code: exactly one group of 6 digits on its own ("123456", "Your code is 123456").
-    /// A phone number or any longer number is not a code (it used to fill its first 6 digits).
-    static func otpCode(in text: String) -> String? {
-        let groups = text.split(whereSeparator: { !("0"..."9").contains($0) }).filter { $0.count == 6 }
-        return groups.count == 1 ? String(groups[0]) : nil
-    }
-
-    /// Check clipboard for 6-digit OTP and auto-fill if found (matching Android behavior)
-    private func checkClipboardForOTP() {
-        let pasteboard = UIPasteboard.general
-        guard let clipboardText = pasteboard.string else { return }
-
-        // Check if clipboard contains a 6-digit OTP and all fields are empty
-        if let otpString = Self.otpCode(in: clipboardText) {
-            let allFieldsEmpty = otp.allSatisfy { $0.isEmpty }
-
-            if allFieldsEmpty {
-
-                // Fill all fields
-                for i in 0..<min(6, otp.count) {
-                    otp[i] = String(otpString[otpString.index(otpString.startIndex, offsetBy: i)])
-                }
-                
-                // Focus on last field and hide keyboard (matching Android)
-                focusedField = 5
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                }
-            }
-        }
-    }
-
 }
 
 #Preview {

@@ -54,16 +54,8 @@ struct OTPVerifyDeleteView: View {
         .background(NavigationGestureEnabler())
         .onAppear {
             startResendTimer()
-            checkClipboardForOTP()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 focusedField = 0
-            }
-        }
-        .onChange(of: focusedField) { newValue in
-            if newValue == 0 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    checkClipboardForOTP()
-                }
             }
         }
         .alert(alertTitle, isPresented: $showAlert) {
@@ -226,24 +218,7 @@ struct OTPVerifyDeleteView: View {
         }
     }
 
-    private func checkClipboardForOTP() {
-        let pasteboard = UIPasteboard.general
-        guard let clipboardText = pasteboard.string else { return }
 
-        // only a copied code (one group of exactly 6 digits), never a phone number
-        if let otpString = whatsTheCode.otpCode(in: clipboardText) {
-            let allFieldsEmpty = otp.allSatisfy { $0.isEmpty }
-            if allFieldsEmpty {
-                for i in 0..<min(6, otp.count) {
-                    otp[i] = String(otpString[otpString.index(otpString.startIndex, offsetBy: i)])
-                }
-                focusedField = 5
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                }
-            }
-        }
-    }
     
     private var invalidOTPMessage: some View {
         Group {

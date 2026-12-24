@@ -251,11 +251,13 @@ struct whatsYourNumber: View {
                         .disabled(viewModel.isLoading)
                         .padding(.horizontal, 20)
                     }
-                    .padding(.bottom, 80)
+                    // with the keyboard up this sits just above it (the number pad has no Done key,
+                    // so the checkbox and Send code must stay reachable)
+                    .padding(.bottom, isFocused ? 12 : 80)
                     .background(Color("background_color"))
                     .frame(maxWidth: .infinity)
+                    .animation(.easeInOut(duration: 0.2), value: isFocused)
                 }
-                .ignoresSafeArea(.keyboard, edges: .bottom)
                 }
                 .overlay(
                     ConfirmationDialogView(
@@ -272,7 +274,6 @@ struct whatsYourNumber: View {
                     .zIndex(2)
                 )
             }
-            .ignoresSafeArea(.keyboard)
             .onAppear { applyHomeCountry() }
             .simultaneousGesture(
                 TapGesture().onEnded { _ in
