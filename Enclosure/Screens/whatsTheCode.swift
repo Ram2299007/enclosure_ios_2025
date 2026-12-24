@@ -49,7 +49,6 @@ struct whatsTheCode: View {
     @State private var fcmToken = ""
     @State private var deviceId = UIDevice.current.identifierForVendor?.uuidString ?? "unknown"
     @Environment(\.colorScheme) var colorScheme
-    @State private var isProcessingInput = false // Prevent concurrent input processing
     /// When true, we are waiting for FCM token (via FCMTokenReceived) before calling performOTPVerification.
     @State private var verificationPending = false
     
@@ -617,22 +616,14 @@ struct whatsTheCode: View {
 
     /// Normalize OTP input to avoid flicker and only keep numeric characters
     private func handleOTPInput(_ newValue: String, at index: Int) {
-        // Prevent concurrent processing to avoid UI blocking
-        guard !isProcessingInput else { return }
-        
+        // Every keystroke is handled: a lock here dropped digits typed quickly (App Review 2.1(a):
+        // the boxes showed the code but Verify said "Invalid OTP" and never reached the server).
         // Prevent processing if value hasn't actually changed (avoids infinite loops)
         let currentValue = otp[index]
         if newValue == currentValue {
             return
         }
-        
-        isProcessingInput = true
-        defer { 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                self.isProcessingInput = false
-            }
-        }
-        
+
         let digits = newValue.filter { $0.isNumber }
         
         // Handle paste: if 6 digits are pasted, distribute them across all fields (Android behavior)
