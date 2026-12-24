@@ -17,7 +17,6 @@ struct OTPVerifyDeleteView: View {
     @State private var alertTitle = ""
     @State private var alertMessage = ""
     @Environment(\.colorScheme) var colorScheme
-    @State private var isProcessingInput = false
     
     // Helper function to hide keyboard
     private func hideKeyboard() {
@@ -155,17 +154,10 @@ struct OTPVerifyDeleteView: View {
     }
 
     private func handleOTPInput(_ newValue: String, at index: Int) {
-        guard !isProcessingInput else { return }
+        // Every keystroke is handled: a lock here dropped digits typed quickly ("Invalid OTP").
 
         let currentValue = otp[index]
         if newValue == currentValue { return }
-
-        isProcessingInput = true
-        defer {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                self.isProcessingInput = false
-            }
-        }
 
         let digits = newValue.filter { $0.isNumber }
 

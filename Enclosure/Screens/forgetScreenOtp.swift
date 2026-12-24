@@ -26,7 +26,6 @@ struct forgetScreenOtp: View {
 
     @State private var otp: [String] = Array(repeating: "", count: 6)
     @FocusState private var focusedField: Int?
-    @State private var isProcessingInput = false
     @State private var isPressed = false
     @StateObject private var viewModel = SendOTPViewModel()
     @Environment(\.dismiss) var dismiss
@@ -396,17 +395,10 @@ struct forgetScreenOtp: View {
     }
 
     private func handleOTPInput(_ newValue: String, at index: Int) {
-        guard !isProcessingInput else { return }
+        // Every keystroke is handled: a lock here dropped digits typed quickly ("Invalid OTP").
 
         let currentValue = otp[index]
         if newValue == currentValue { return }
-
-        isProcessingInput = true
-        defer {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                self.isProcessingInput = false
-            }
-        }
 
         let digits = newValue.filter { $0.isNumber }
 
