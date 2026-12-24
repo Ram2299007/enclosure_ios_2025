@@ -98,7 +98,7 @@ struct ManageAccountView: View {
         ApiService.shared.deleteMyAccount(uid: uid) { result in
             DispatchQueue.main.async {
                 if case .success(let r) = result, r.errorCode == "200" {
-                    OTPVerifyDeleteView.clearUserDataAndRestart()
+                    OTPVerifyDeleteView.clearUserDataAndShowLogin()
                 } else {
                     isLoading = false
                     showAlert(title: "Error", message: "Failed to delete account")

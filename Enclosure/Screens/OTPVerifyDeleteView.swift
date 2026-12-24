@@ -370,7 +370,7 @@ struct OTPVerifyDeleteView: View {
                 switch result {
                 case .success(let response):
                     if response.errorCode == "200" {
-                        Self.clearUserDataAndRestart()
+                        Self.clearUserDataAndShowLogin()
                     } else {
                         isLoading = false
                         showAlert(title: "Error", message: response.message ?? "Failed to delete account")
@@ -383,8 +383,9 @@ struct OTPVerifyDeleteView: View {
         }
     }
 
-    static func clearUserDataAndRestart() {
-        // Clear all user data
+    /// After the account is deleted: forget the login and show the sign-in screen inside the app.
+    /// (It used to exit(0); App Review treats an app that closes itself as a crash.)
+    static func clearUserDataAndShowLogin() {
         let defaults = UserDefaults.standard
         defaults.set("0", forKey: Constant.UID_KEY)
         defaults.set("", forKey: Constant.PHONE_NUMBERKEY)
@@ -392,15 +393,13 @@ struct OTPVerifyDeleteView: View {
         defaults.set("0", forKey: "lockKey")
         defaults.set("sleepKeyCheckOFF", forKey: "sleepKeyCheckOFF")
         defaults.removeObject(forKey: Constant.loggedInKey)
+        defaults.removeObject(forKey: "SESSION_TOKEN")   // the account is gone: no more API/inbox calls with it
         defaults.synchronize()
-
-        // Auto-restart: keep loading overlay visible, then terminate after brief delay
-        // iOS will start fresh from splash screen on next launch
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            exit(0)
-        }
+        InboxClient.shared.stop()
+        Constant.showToast(message: "Your account has been deleted")
+        NotificationCenter.default.post(name: NSNotification.Name("ForceLogout"), object: nil)
     }
-    
+
     private func resendOTP() {
         if isResendDisabled || resendTimer > 0 {
             return

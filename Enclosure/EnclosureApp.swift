@@ -640,12 +640,19 @@ struct EnclosureApp: App {
     static var otpTestModel: SendOTPViewModel?   // keeps the -otpSendTest request alive
     let persistenceController = PersistenceController.shared
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    /// A new id rebuilds the whole screen tree from the splash: used after logout / account deletion
+    /// (the main screen can sit deep in the login navigation stack, so only a fresh root is safe).
+    @State private var rootId = UUID()
     @Environment(\.scenePhase) var scenePhase
 
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .id(rootId)
                 .environment(\.managedObjectContext, persistenceController.container.viewContext)
+                .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ForceLogout"))) { _ in
+                    rootId = UUID()
+                }
                 .lockOrientationToPortrait()
                 .onReceive(NotificationCenter.default.publisher(for: .remoteNotificationReceived)) { notification in
                     NSLog("🚨🚨🚨 [SCENE] Remote notification received via custom NotificationCenter event!")

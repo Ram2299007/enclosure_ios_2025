@@ -37,6 +37,20 @@ final class InboxClient {
         queue.async { self.connectIfNeeded() }
     }
 
+    /// Logout / account deleted: close the socket. It does not come back by itself, because
+    /// connectIfNeeded needs a session token and the caller has removed it.
+    func stop() {
+        queue.async {
+            self.task?.cancel(with: .goingAway, reason: nil)
+            self.task = nil
+            self.isOpen = false
+            self.connecting = false
+            self.attempt = 0
+            self.pingTimer?.cancel()
+            self.pingTimer = nil
+        }
+    }
+
     /// Send a 1:1 message (its dictionary with Firebase/Android field names) through the inbox.
     func sendMessage(_ body: [String: Any]) {
         guard let modelId = body["modelId"] as? String, !modelId.isEmpty,
