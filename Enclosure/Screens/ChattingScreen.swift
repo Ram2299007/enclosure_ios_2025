@@ -812,6 +812,9 @@ struct ChattingScreen: View {
             if messageText.isEmpty { messageText = ChatDrafts.get(ChatDrafts.user(contact.uid)) }   // the draft comes back
             // online / last seen (not for myself or the official account; blocks are hidden by the server)
             if receiverUid != uid && !OfficialAccount.is(receiverUid) {
+                // "typing..." both ways (room typing:<lower>_<higher>, as Android and Web); this call was
+                // lost with the Firebase listeners in 0e96c0f, so iOS never joined the room
+                setupTypingIndicatorListener(receiverRoom: receiverRoom)
                 InboxClient.shared.watch(receiverUid) { who, online, last in
                     guard who == contact.uid else { return }
                     presenceLine = PresenceText.of(online: online, last: last)
