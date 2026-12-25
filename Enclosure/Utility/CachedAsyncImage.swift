@@ -175,10 +175,8 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                 placeholder()
             }
         }
-        .onAppear {
-            loader.update(url: url)
-        }
-        .onChange(of: url?.absoluteString ?? "") { _ in
+        // Runs on first show and whenever the URL changes (onAppear + onChange missed a URL set later).
+        .task(id: url?.absoluteString ?? "") {
             loader.update(url: url)
         }
     }

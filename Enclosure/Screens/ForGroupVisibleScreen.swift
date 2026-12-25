@@ -27,6 +27,16 @@ struct ForGroupVisibleScreen: View {
     @State private var selectedUserId: String = ""
     @State private var selectedUserName: String = ""
     @State private var selectedImageForShow: SelectionBunchModel?
+
+    // My group (a broadcast list): rename, photo, add / remove members, as Android and Enclosure Web
+    @State private var renaming: Bool = false
+    @State private var nameDraft: String = ""
+    @State private var showPhotoMenu: Bool = false
+    @State private var confirmRemovePhoto: Bool = false
+    @State private var pickingPhoto: Bool = false
+    @State private var addingMembers: Bool = false
+    @State private var memberToRemove: GroupMember?
+    @State private var busy: Bool = false
     
     // Helper function to hide keyboard
     private func hideKeyboard() {
@@ -83,6 +93,44 @@ struct ForGroupVisibleScreen: View {
             loadGroupDetails()
             setupThemeColor()
         }
+        .overlay(renameDialog)
+        .confirmationDialog("Group photo", isPresented: $showPhotoMenu, titleVisibility: .visible) {
+            if hasPhoto {
+                Button("View photo") { openPhoto() }
+                Button("Change photo") { pickingPhoto = true }
+                Button("Remove photo", role: .destructive) { confirmRemovePhoto = true }
+            } else {
+                Button("Add photo") { pickingPhoto = true }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Remove group photo?", isPresented: $confirmRemovePhoto) {
+            Button("Remove", role: .destructive) { save(name: currentName, icon: nil, removeIcon: true, done: "Group photo removed") }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert(item: $memberToRemove) { m in
+            Alert(
+                title: Text("Remove \(displayName(m))?"),
+                message: Text("They will no longer get your group messages. Messages already sent stay in their chat with you."),
+                primaryButton: .destructive(Text("Remove")) { remove(m) },
+                secondaryButton: .cancel()
+            )
+        }
+        .sheet(isPresented: $pickingPhoto) {
+            ImagePicker(sourceType: .photoLibrary, selectedImage: Binding(
+                get: { nil },
+                set: { image in
+                    if let image = image {
+                        DispatchQueue.main.async { save(name: currentName, icon: image, removeIcon: false, done: "Group photo changed") }
+                    }
+                }
+            ))
+        }
+        .sheet(isPresented: $addingMembers) {
+            GroupAddMembersSheet(memberUids: Set(filteredMembers.compactMap { $0.uid })) { uids in
+                add(uids)
+            }
+        }
         .background(
             // Hidden NavigationLink for UserInfoScreen
             NavigationLink(
@@ -130,14 +178,8 @@ struct ForGroupVisibleScreen: View {
             
             // Profile image with border (clickable to open ShowImageScreen - matching Android)
             Button(action: {
-                // Open ShowImageScreen for group icon (matching Android profile.setOnClickListener)
-                if !groupIcon.isEmpty {
-                    selectedImageForShow = SelectionBunchModel(
-                        imgUrl: groupIcon,
-                        fileName: ""
-                    )
-                    navigateToShowImage = true
-                }
+                // my group: View / Change / Remove photo
+                showPhotoMenu = true
             }) {
                 ZStack {
                     // Border
@@ -176,45 +218,72 @@ struct ForGroupVisibleScreen: View {
                 .frame(width: 4)
                 .padding(.trailing, 20)
             
-            // Group name (left-aligned, clickable to open ShowImageScreen)
-            Button(action: {
-                // Open ShowImageScreen for group icon when name is clicked
-                if !groupIcon.isEmpty {
-                    selectedImageForShow = SelectionBunchModel(
-                        imgUrl: groupIcon,
-                        fileName: ""
-                    )
-                    navigateToShowImage = true
-                }
-            }) {
-                Text(groupName.isEmpty ? group.name : groupName)
+            // Group name: tap (or ✎) renames my group
+            Button(action: startRename) {
+                Text(currentName)
                     .font(.custom("Inter18pt-Medium", size: 19))
                     .fontWeight(.bold)
                     .foregroundColor(Color("TextColor"))
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .buttonStyle(PlainButtonStyle())
+            .accessibilityIdentifier("groupName")
+
+            Button(action: startRename) {
+                Text("✎")
+                    .font(.system(size: 18))
+                    .foregroundColor(Color(hex: "#9EA6B9"))
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlainButtonStyle())
+            .padding(.leading, 6)
+            .accessibilityLabel("Rename group")
+            .accessibilityIdentifier("renameGroup")
+
+            Spacer(minLength: 20)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     
     // MARK: - Added Badge View
     private var addedBadgeView: some View {
-        HStack {
-            Text("Added")
-                .font(.custom("Inter18pt-Medium", size: 12))
-                .fontWeight(.bold)
-                .foregroundColor(.white)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.black)
-                )
-                .frame(width: 70, height: 30)
-            
-            Spacer()
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(filteredMembers.count == 1 ? "1 member" : "\(filteredMembers.count) members")
+                    .font(.custom("Inter18pt-Medium", size: 12))
+                    .fontWeight(.bold)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.black)
+                    )
+                    .accessibilityIdentifier("memberCount")
+
+                Spacer()
+            }
+
+            // my group: add people from my chats
+            Button(action: { addingMembers = true }) {
+                HStack(spacing: 14) {
+                    Text("+")
+                        .font(.custom("Inter18pt-Medium", size: 18))
+                    Text("Add members")
+                        .font(.custom("Inter18pt-Medium", size: 15))
+                        .fontWeight(.semibold)
+                    Spacer()
+                }
+                .foregroundColor(Color("TextColor"))
+                .padding(.leading, 4)
+                .frame(height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlainButtonStyle())
+            .padding(.trailing, 15)
+            .accessibilityIdentifier("addMembers")
         }
     }
     
@@ -261,7 +330,8 @@ struct ForGroupVisibleScreen: View {
                                 selectedUserName = member.full_name ?? ""
                                 navigateToUserInfo = true
                             }
-                        }
+                        },
+                        onRemove: { memberToRemove = member }
                     )
                 }
             }
@@ -337,6 +407,111 @@ struct ForGroupVisibleScreen: View {
         fetchGroupMembers()
     }
     
+    // MARK: - My group: rename, photo, add / remove members
+
+    private var currentName: String { groupName.isEmpty ? group.name : groupName }
+
+    /// No photo: the server answers its default picture.
+    private var hasPhoto: Bool { !groupIcon.isEmpty && !groupIcon.hasSuffix("user_profile.png") }
+
+    private func openPhoto() {
+        selectedImageForShow = SelectionBunchModel(imgUrl: groupIcon, fileName: "")
+        navigateToShowImage = true
+    }
+
+    private func displayName(_ m: GroupMember) -> String {
+        let n = (m.full_name ?? "").trimmingCharacters(in: .whitespaces)
+        return n.isEmpty ? (m.mobile_no ?? "this member") : n
+    }
+
+    private func startRename() {
+        nameDraft = currentName
+        renaming = true
+    }
+
+    /// iOS 15 has no text field in an alert: a small dialog over the screen.
+    @ViewBuilder private var renameDialog: some View {
+        if renaming {
+            ZStack {
+                Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { renaming = false }
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Group name")
+                        .font(.custom("Inter18pt-Medium", size: 17)).fontWeight(.bold)
+                        .foregroundColor(Color("TextColor"))
+                    TextField("Group name", text: $nameDraft)
+                        .font(.custom("Inter18pt-Medium", size: 16))
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color("edittextBg")))
+                        .onChange(of: nameDraft) { v in if v.count > 50 { nameDraft = String(v.prefix(50)) } }
+                        .accessibilityIdentifier("groupNameField")
+                    HStack {
+                        Spacer()
+                        Button("Cancel") { renaming = false }
+                            .foregroundColor(Color(hex: "#9EA6B9"))
+                            .padding(.trailing, 20)
+                        Button("Save") {
+                            let n = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !n.isEmpty else { Constant.showToast(message: "Missing group name"); return }
+                            renaming = false
+                            hideKeyboard()
+                            if n != currentName { save(name: n, icon: nil, removeIcon: false, done: "Group name changed") }
+                        }
+                        .font(.custom("Inter18pt-Medium", size: 16).weight(.bold))
+                        .foregroundColor(Color(hex: Constant.themeColor))
+                        .accessibilityIdentifier("saveGroupName")
+                    }
+                }
+                .padding(22)
+                .background(RoundedRectangle(cornerRadius: 16).fill(Color("BackgroundColor")))
+                .padding(.horizontal, 30)
+            }
+        }
+    }
+
+    private func save(name: String, icon: UIImage?, removeIcon: Bool, done: String) {
+        guard !busy else { return }
+        busy = true
+        showNetworkLoader = true
+        GroupEdit.update(groupId: group.groupId, name: name, icon: icon, removeIcon: removeIcon) { ok, message, data in
+            busy = false
+            showNetworkLoader = false
+            guard ok else { Constant.showToast(message: message); return }
+            if let n = data?["group_name"] as? String { groupName = n }
+            if let i = data?["group_icon"] as? String { groupIcon = i }
+            Constant.showToast(message: done)
+            fetchGroupMembers()
+        }
+    }
+
+    private func add(_ uids: [String]) {
+        guard !uids.isEmpty, !busy else { return }
+        busy = true
+        showNetworkLoader = true
+        GroupEdit.addMembers(groupId: group.groupId, uids: uids) { ok, message, data in
+            busy = false
+            showNetworkLoader = false
+            guard ok else { Constant.showToast(message: message); return }
+            let n = (data?["added"] as? [Any])?.count ?? uids.count
+            // the server skips members and people no longer on Enclosure
+            Constant.showToast(message: n == 0 ? "No one was added (already in the group or no longer on Enclosure)"
+                               : n == 1 ? "1 member added" : "\(n) members added")
+            fetchGroupMembers()
+        }
+    }
+
+    private func remove(_ m: GroupMember) {
+        guard let uid = m.uid, !busy else { return }
+        busy = true
+        showNetworkLoader = true
+        GroupEdit.removeMember(groupId: group.groupId, uid: uid) { ok, message, _ in
+            busy = false
+            showNetworkLoader = false
+            guard ok else { Constant.showToast(message: message); return }
+            Constant.showToast(message: "\(displayName(m)) removed")
+            fetchGroupMembers()
+        }
+    }
+
     // MARK: - Fetch Group Members
     private func fetchGroupMembers() {
         isLoading = true
@@ -500,10 +675,33 @@ struct MemberRowView: View {
     let member: GroupMember
     let onImageTap: () -> Void
     let onRowTap: () -> Void
+    /// My group: a Remove button (nil = none).
+    var onRemove: (() -> Void)? = nil
     
     @State private var isPressed: Bool = false
     
     var body: some View {
+        // Remove sits beside the row button, not inside it: the row's press gesture took its taps.
+        HStack(spacing: 0) {
+            row
+            if let onRemove = onRemove, member.uid != Constant.SenderIdMy {
+                Button(action: onRemove) {
+                    Text("Remove")
+                        .font(.custom("Inter18pt-Medium", size: 13))
+                        .fontWeight(.semibold)
+                        .foregroundColor(Color(hex: "#EC0000"))
+                        .padding(.horizontal, 10)
+                        .frame(height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+                .accessibilityIdentifier("removeMember")
+                .padding(.trailing, 17)
+            }
+        }
+    }
+
+    private var row: some View {
         Button(action: {
             onRowTap()
         }) {
@@ -559,6 +757,7 @@ struct MemberRowView: View {
                 }
                 
                 Spacer()
+
             }
             .padding(.vertical, 10)
             .padding(.horizontal, 17)
@@ -619,4 +818,94 @@ struct MemberRowView: View {
 private func getMainvectorTintColor(for themeColor: String) -> Color {
     // Return darker tint color based on theme (matching Android logic)
     return Color(hex: "#01253B")
+}
+
+// MARK: - Add members (people from my chats who are not in the group yet)
+struct GroupAddMembersSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let memberUids: Set<String>
+    let onAdd: ([String]) -> Void
+
+    @State private var people: [UserActiveContactModel] = []
+    @State private var picked: Set<String> = []
+    @State private var loading = true
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if loading && people.isEmpty {
+                    ProgressView()
+                } else if people.isEmpty {
+                    Text("Everyone in your chats is already in this group")
+                        .font(.custom("Inter18pt-Medium", size: 14))
+                        .foregroundColor(Color(hex: "#9EA6B9"))
+                        .multilineTextAlignment(.center)
+                        .padding()
+                } else {
+                    List(people, id: \.uid) { p in
+                        Button(action: {
+                            if picked.contains(p.uid) { picked.remove(p.uid) } else { picked.insert(p.uid) }
+                        }) {
+                            HStack(spacing: 14) {
+                                CachedAsyncImage(
+                                    url: URL(string: p.photo),
+                                    content: { $0.resizable().scaledToFill() },
+                                    placeholder: { Image("inviteimg").resizable().scaledToFill() }
+                                )
+                                .frame(width: 40, height: 40)
+                                .clipShape(Circle())
+                                Text(p.fullName.isEmpty ? p.mobileNo : p.fullName)
+                                    .font(.custom("Inter18pt-Medium", size: 16))
+                                    .foregroundColor(Color("TextColor"))
+                                Spacer()
+                                Image(systemName: picked.contains(p.uid) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundColor(picked.contains(p.uid) ? Color(hex: Constant.themeColor) : Color(hex: "#9EA6B9"))
+                                    .font(.system(size: 22))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        .accessibilityIdentifier("pick_\(p.uid)")
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("Add members")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(picked.isEmpty ? "Add" : "Add (\(picked.count))") {
+                        let uids = people.map { $0.uid }.filter { picked.contains($0) }
+                        dismiss()
+                        onAdd(uids)
+                    }
+                    .disabled(picked.isEmpty)
+                    .accessibilityIdentifier("confirmAddMembers")
+                }
+            }
+        }
+        .onAppear(perform: load)
+    }
+
+    private func usable(_ list: [UserActiveContactModel]) -> [UserActiveContactModel] {
+        let me = Constant.SenderIdMy
+        var seen = Set<String>()
+        return list.filter { c in
+            !c.uid.isEmpty && c.uid != me && !OfficialAccount.is(c.uid) && !c.block
+                && !memberUids.contains(c.uid) && seen.insert(c.uid).inserted
+        }
+    }
+
+    private func load() {
+        ChatCacheManager.shared.fetchChats { cached in
+            if people.isEmpty { people = usable(cached) }
+        }
+        ApiService.get_user_active_chat_list(uid: Constant.SenderIdMy) { success, _, data, _ in
+            DispatchQueue.main.async {
+                loading = false
+                if success, let data = data { people = usable(data) }
+            }
+        }
+    }
 }
