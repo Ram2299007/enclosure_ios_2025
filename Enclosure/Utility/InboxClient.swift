@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 extension Notification.Name {
     /// Posted after the local history changed. userInfo: "chatUids", "changed", "removed" ([String]).
@@ -30,7 +31,65 @@ final class InboxClient {
     private var myUid = ""
     private var pingTimer: DispatchSourceTimer?
 
-    private init() {}
+    // MARK: online / last seen (call-signal presence.js), queue state
+    private var front = false                // the app is active (in front)
+    private var watching: String?            // uid whose presence the open chat wants
+    private var presenceHandler: ((String, Bool, Int64) -> Void)?
+    private var lastSeenHandler: ((Bool) -> Void)?
+    private var pendingShow: Bool?           // a setting change made while offline
+    /// My "Last seen and online" setting as last heard from the server (main thread; nil = not known yet).
+    private(set) var lastSeenShow: Bool?
+
+    private init() {
+        // "online" for others while the app is active (same as Android's started screens)
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in self?.setForeground(true) }
+        nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in self?.setForeground(false) }
+        DispatchQueue.main.async { [weak self] in
+            if UIApplication.shared.applicationState == .active { self?.setForeground(true) }
+        }
+    }
+
+    /// The app came to the front (true) or went to the background (false).
+    func setForeground(_ fg: Bool) {
+        queue.async {
+            self.front = fg
+            if fg { self.connectIfNeeded() }
+            if self.isOpen { self.sendPlain(["t": "state", "fg": fg]) }
+        }
+    }
+
+    /// Presence of `uid` for `handler` (main thread: uid, online, last ms or 0) until watch(nil, nil).
+    func watch(_ uid: String?, _ handler: ((String, Bool, Int64) -> Void)?) {
+        queue.async {
+            self.presenceHandler = handler
+            if uid == self.watching { return }
+            self.watching = uid
+            if self.isOpen { self.sendWatch() }
+        }
+    }
+
+    /// Asks for my setting (show == nil) or changes it; the answer goes to `handler` (main thread).
+    func lastSeen(_ show: Bool?, _ handler: @escaping (Bool) -> Void) {
+        queue.async {
+            self.lastSeenHandler = handler
+            if let show = show { self.pendingShow = show }
+            self.connectIfNeeded()
+            guard self.isOpen else { return }   // sent after the connect
+            if let show = show { self.pendingShow = nil; self.sendPlain(["t": "lastseen", "show": show]) }
+            else { self.sendPlain(["t": "lastseen"]) }
+        }
+    }
+
+    private func sendWatch() {
+        sendPlain(["t": "watch", "uid": watching.map { $0 as Any } ?? NSNull()])
+    }
+
+    /// A frame that is not a message (never sealed). Queue only.
+    private func sendPlain(_ obj: [String: Any]) {
+        guard let task = task, let frame = LocalMessageStore.json(obj) else { return }
+        task.send(.string(frame)) { _ in }
+    }
 
     /// Connect if logged in and not connected yet. Cheap to call often.
     func start() {
@@ -142,6 +201,11 @@ final class InboxClient {
                 }
                 for frame in self.store.pendingEvents() { self.sendRaw(frame) }
                 self.startPing(t)
+                // online / last seen: the server forgot both with the old socket
+                if self.front { self.sendPlain(["t": "state", "fg": true]) }
+                if self.watching != nil { self.sendWatch() }
+                if let show = self.pendingShow { self.sendPlain(["t": "lastseen", "show": show]); self.pendingShow = nil }
+                else { self.sendPlain(["t": "lastseen"]) }
                 NSLog("✅ [Inbox] Connected")
                 E2EKeys.publishIfNeeded()   // #18: keep our public key on the server
                 PendingResender.resendAll()   // messages written offline that never reached the inbox
@@ -250,6 +314,18 @@ final class InboxClient {
             }
         case "deliver":
             onDeliver(m["items"] as? [[String: Any]] ?? [])
+        case "presence":
+            guard let uid = m["uid"] as? String, uid == watching, let h = presenceHandler else { break }
+            let online = (m["online"] as? Bool) ?? false
+            let last = (m["last"] as? NSNumber)?.int64Value ?? 0
+            DispatchQueue.main.async { h(uid, online, last) }
+        case "lastseen":
+            let show = (m["show"] as? Bool) ?? true
+            let h = lastSeenHandler
+            DispatchQueue.main.async {
+                self.lastSeenShow = show
+                h?(show)
+            }
         case "error":
             NSLog("⚠️ [Inbox] Server error: \(m["error"] ?? "?") \(m["id"] ?? "")")
         default:

@@ -93,6 +93,9 @@ struct SettingsView: View {
             ) {
                 navigateToBlockedContacts = true
             }
+
+            // Last seen and online (one setting with Android and Enclosure Web)
+            LastSeenSettingsRow()
             
             // Account — navigates directly to change number screen
             AndroidSettingsItem(
@@ -308,6 +311,51 @@ struct AndroidSettingsItem: View {
 
 
 
+
+/// "Last seen and online": kept on the realtime server (InboxClient), the same on every device.
+/// Off = nobody sees mine, and I see nobody's.
+struct LastSeenSettingsRow: View {
+    @State private var show: Bool? = InboxClient.shared.lastSeenShow
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(Color("TextColor").opacity(0.1))
+                    .frame(width: 40, height: 40)
+                Image(systemName: "clock")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundColor(Color("TextColor").opacity(0.6))
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Last seen and online")
+                    .font(.custom("Inter18pt-Medium", size: 16))
+                    .foregroundColor(Color("TextColor"))
+                    .fontWeight(.medium)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(show == false ? "Nobody sees yours, and you do not see other people\u{2019}s"
+                                   : "Everyone can see when you are online or were last online")
+                    .font(.custom("Inter18pt-Regular", size: 14))
+                    .foregroundColor(Color("TextColor").opacity(0.6))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Toggle("", isOn: Binding(
+                get: { show ?? true },
+                set: { v in
+                    show = v
+                    InboxClient.shared.lastSeen(v) { show = $0 }
+                }
+            ))
+            .labelsHidden()
+            .tint(Color(hex: Constant.themeColor))
+            .disabled(show == nil)
+            .accessibilityIdentifier("lastSeenToggle")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .onAppear { InboxClient.shared.lastSeen(nil) { show = $0 } }
+    }
+}
 
 struct SettingsView_Previews: PreviewProvider {
     static var previews: some View {

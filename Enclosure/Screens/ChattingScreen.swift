@@ -121,6 +121,7 @@ struct ChattingScreen: View {
     @State private var isTyping: Bool = false
     @State private var typingRunnable: DispatchWorkItem? = nil
     @State private var typingChannel: TypingChannel? = nil   // "typing..." over our WebSocket server
+    @State private var presenceLine: String = ""   // online / last seen under the name (InboxClient presence)
     
     // MARK: - Errors
     private enum MultiImageUploadError: Error {
@@ -809,6 +810,13 @@ struct ChattingScreen: View {
             // Fetch limit status (matching Android Webservice.get_individual_chatting)
             fetchIndividualChattingLimit(senderId: uid, receiverUid: receiverUid)
             if messageText.isEmpty { messageText = ChatDrafts.get(ChatDrafts.user(contact.uid)) }   // the draft comes back
+            // online / last seen (not for myself or the official account; blocks are hidden by the server)
+            if receiverUid != uid && !OfficialAccount.is(receiverUid) {
+                InboxClient.shared.watch(receiverUid) { who, online, last in
+                    guard who == contact.uid else { return }
+                    presenceLine = PresenceText.of(online: online, last: last)
+                }
+            }
             
             // Fetch messages (matching Android fetchMessages)
             fetchMessages(receiverRoom: receiverRoom) {
@@ -820,6 +828,7 @@ struct ChattingScreen: View {
             ChatDrafts.save(ChatDrafts.user(contact.uid), messageText)
             // Remove Firebase listeners when leaving screen
             removeFirebaseListeners()
+            InboxClient.shared.watch(nil, nil)
             
             // Refresh limit status on exit (Android onBackPressed/onDestroy)
             let receiverUid = contact.uid
@@ -1105,6 +1114,11 @@ struct ChattingScreen: View {
                                     Text("Official account")
                                         .font(.custom("Inter18pt-Medium", size: 12))
                                         .foregroundColor(Color("gray3"))
+                                } else if !presenceLine.isEmpty {
+                                    Text(presenceLine)
+                                        .font(.custom("Inter18pt-Regular", size: 12))
+                                        .foregroundColor(Color("gray3"))
+                                        .lineLimit(1)
                                 }
                             }
                         }
