@@ -15,6 +15,11 @@ struct GroupChattingScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) var colorScheme
     let group: GroupModel
+    /// Renamed / new photo in Group info (nil = as the group list gave it).
+    @State private var editedName: String? = nil
+    @State private var editedIcon: String? = nil
+    private var groupName: String { editedName ?? group.name }
+    private var groupIcon: String { editedIcon ?? group.iconURL }
     
     // Header state
     @State private var showSearch: Bool = false
@@ -495,6 +500,12 @@ struct GroupChattingScreen: View {
                 wasGalleryPickerOpenBeforeCamera = false
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: GroupEdit.changed)) { n in
+            // renamed / new photo in Group info: the header shows it
+            guard (n.userInfo?["groupId"] as? String) == group.groupId else { return }
+            if let name = n.userInfo?["name"] as? String, !name.isEmpty { editedName = name }
+            if let icon = n.userInfo?["icon"] as? String { editedIcon = icon }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .groupHistoryUpdated)) { n in
             // My group message saved by another path (sent from Enclosure Web): show it now.
             guard (n.userInfo?["groupId"] as? String) == group.groupId,
@@ -585,7 +596,7 @@ struct GroupChattingScreen: View {
                                     .stroke(Color("blue"), lineWidth: 2)
                                     .frame(width: 44, height: 44)
                                 
-                                CachedAsyncImage(url: URL(string: group.iconURL)) { image in
+                                CachedAsyncImage(url: URL(string: groupIcon)) { image in
                                     image
                                         .resizable()
                                         .scaledToFill()
@@ -603,7 +614,7 @@ struct GroupChattingScreen: View {
                             .padding(.trailing, 16)
                             
                             // Name
-                            Text(group.name)
+                            Text(groupName)
                                 .font(.custom("Inter18pt-Medium", size: 16))
                                 .foregroundColor(Color("TextColor"))
                                 .lineLimit(1)
@@ -2200,7 +2211,7 @@ struct GroupChattingScreen: View {
             replyOldData: nil,
             replyCrtPostion: nil,
             forwaredKey: nil,
-            groupName: group.name,
+            groupName: self.groupName,
             docSize: nil,
             fileName: firstFileName,
             thumbnail: nil,
@@ -2355,7 +2366,7 @@ struct GroupChattingScreen: View {
                 replyOldData: nil,
                 replyCrtPostion: nil,
                 forwaredKey: nil,
-                groupName: group.name, // Set group name
+                groupName: self.groupName, // Set group name
                 docSize: updatedMessage.docSize,
                 fileName: updatedMessage.fileName,
                 thumbnail: updatedMessage.thumbnail,
@@ -2841,7 +2852,7 @@ struct GroupChattingScreen: View {
         
         // Capture values needed in the closure
         let groupId = group.groupId
-        let groupName = group.name
+        let groupName = self.groupName
         let isReplyVisible = showReplyLayout
         let replyMsg = replyMessage
         let replyType = replyDataType
@@ -3137,7 +3148,7 @@ struct GroupChattingScreen: View {
             replyOldData: nil,
             replyCrtPostion: nil,
             forwaredKey: nil,
-            groupName: group.name,
+            groupName: self.groupName,
             docSize: groupMessage.docSize,
             fileName: groupMessage.fileName,
             thumbnail: groupMessage.thumbnail,
@@ -4018,7 +4029,7 @@ struct GroupChattingScreen: View {
                     replyOldData: nil,
                     replyCrtPostion: nil,
                     forwaredKey: nil,
-                    groupName: group.name,
+                    groupName: self.groupName,
                     docSize: nil,
                     fileName: fileName,
                     thumbnail: nil,

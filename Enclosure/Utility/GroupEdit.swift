@@ -53,8 +53,23 @@ enum GroupEdit {
             to: Constant.baseURL + "update_group_info",
             method: .post
         )
-        .responseData { answer(path: "update_group_info", $0, fallback: "Could not save the group", done: done) }
+        .responseData {
+            answer(path: "update_group_info", $0, fallback: "Could not save the group") { ok, message, data in
+                if ok {
+                    // the group's chat screen header shows the new name / photo
+                    NotificationCenter.default.post(name: GroupEdit.changed, object: nil, userInfo: [
+                        "groupId": groupId,
+                        "name": (data?["group_name"] as? String) ?? name.trimmingCharacters(in: .whitespacesAndNewlines),
+                        "icon": (data?["group_icon"] as? String) ?? ""
+                    ])
+                }
+                done(ok, message, data)
+            }
+        }
     }
+
+    /** Posted after a rename or photo change; userInfo: groupId, name, icon ("" = no photo). */
+    static let changed = Notification.Name("GroupEditChanged")
 
     private static func post(_ path: String, _ fields: [String: String], fallback: String, done: @escaping Done) {
         var params = fields
