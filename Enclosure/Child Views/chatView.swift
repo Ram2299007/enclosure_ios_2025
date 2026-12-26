@@ -503,6 +503,7 @@ struct chatView: View {
         // Matching Android adapter logic: lines 305-422
         // Android drawables: gallery, videopng, mike, contact, documentsvg
         private var captionContent: (text: String, imageName: String?) {
+            if let reacted = ReactionNotes.line(chat.uid) { return (reacted, nil) }   // "You reacted 👍 to …"
             // The server keeps no message text (WhatsApp model): the preview comes from this phone.
             let message = ChatPrefs.rowPreview(LocationBubble.label(ChatSync.lastTextPreview(chat.uid) ?? chat.message), uid: chat.uid)   // "📍 Location"; own chat: the quote
             // If message is empty, show dataType-specific text and image icon
@@ -948,6 +949,7 @@ struct chatView: View {
         var chat: UserActiveContactModel
         
         private var captionContent: (text: String, imageName: String?) {
+            if let reacted = ReactionNotes.line(chat.uid) { return (reacted, nil) }   // "You reacted 👍 to …"
             // The server keeps no message text (WhatsApp model): the preview comes from this phone.
             let message = ChatPrefs.rowPreview(LocationBubble.label(ChatSync.lastTextPreview(chat.uid) ?? chat.message), uid: chat.uid)   // "📍 Location"; own chat: the quote
             if message.isEmpty {

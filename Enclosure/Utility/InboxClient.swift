@@ -412,6 +412,11 @@ final class InboxClient {
             case "reaction":
                 let mid = body["modelId"] as? String ?? ""
                 let emojis = body["emojiModel"] as? [[String: String]] ?? []
+                if chat != myUid {   // their reaction changed: chat list line "Reacted 👍 to …"
+                    let before = ChatSync.reactions(otherUid: chat, modelId: mid).first { $0.name == chat }?.emoji
+                    let after = ReactionNotes.emojiOf(emojis, chat)
+                    if before != after { ReactionNotes.note(chat: chat, mine: false, modelId: mid, emoji: after) }
+                }
                 if store.setReactions(chatUid: chat, modelId: mid, emojiModel: emojis,
                                       emojiCount: body["emojiCount"] as? String ?? "") {
                     chats.insert(chat); changed.insert(mid)
@@ -479,6 +484,8 @@ enum ChatSync {
     /// Our reaction list for a message changed (the full list after the change).
     static func reactionsChanged(otherUid: String, modelId: String, emojis: [[String: String]], emojiCount: String) {
         guard !otherUid.isEmpty, !modelId.isEmpty else { return }
+        ReactionNotes.note(chat: otherUid, mine: true, modelId: modelId,
+                           emoji: ReactionNotes.emojiOf(emojis, UserDefaults.standard.string(forKey: Constant.UID_KEY) ?? ""))
         if LocalMessageStore.shared.setReactions(chatUid: otherUid, modelId: modelId, emojiModel: emojis, emojiCount: emojiCount) {
             NotificationCenter.default.post(name: .inboxUpdated, object: nil,
                                             userInfo: ["chatUids": [otherUid], "changed": [modelId], "removed": []])
