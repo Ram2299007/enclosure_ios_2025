@@ -61,6 +61,7 @@ struct UnifiedStoryQueueView: View {
     @State private var showRepliesSheet  = false
     @State private var navigateToProfile = false
     @State private var showHideAlert     = false
+    @State private var isReporting       = false
     @State private var isOwnerHidden     = false
 
     // Ad UI state
@@ -171,8 +172,9 @@ struct UnifiedStoryQueueView: View {
         .sheet(isPresented: $showRepliesSheet) { repliesSheetView }
         .sheet(isPresented: $showViewersSheet) { viewersSheetView }
         .onChange(of: showRepliesSheet) { open in if !open { isPaused = false; player?.play() } }
+        .onChange(of: navigateToProfile) { open in if !open { resumeStory() } }   // back from the profile
         .alert(hideAlertTitle, isPresented: $showHideAlert) {
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { resumeStory() }
             Button("Hide", role: .destructive) {
                 if let seg = currentSegment, case .story(_, let uid, _, _) = seg {
                     var uids = Set(UserDefaults.standard.stringArray(forKey: "hiddenStoryUids") ?? [])
@@ -265,39 +267,18 @@ struct UnifiedStoryQueueView: View {
                     }
                 }
                 Spacer()
-                Menu {
-                    if isOwn {
-                        Button("Delete Story", role: .destructive) {
-                            StoryUploadManager.shared.deleteStory(id: story.id)
-                            dismiss()
-                        }
-                    } else {
-                        Button("For Visible") { navigateToProfile = true }
-                        if isOwnerHidden {
-                            Button("Unhide \(ownerName)") {
-                                var uids = Set(UserDefaults.standard.stringArray(forKey: "hiddenStoryUids") ?? [])
-                                uids.remove(ownerUid)
-                                UserDefaults.standard.set(Array(uids), forKey: "hiddenStoryUids")
-                                isOwnerHidden = false
-                            }
-                        } else {
-                            Button("Hide \(ownerName)", role: .destructive) { showHideAlert = true }
-                        }
-                        if ReportManager.canReport(ownerUid) {   // Report (App Store 1.2)
-                            Button("Report", role: .destructive) {
-                                ReportManager.reportStory(ownerUid: ownerUid, storyId: "\(story.id)")
-                            }
-                        }
-                    }
-                } label: {
-                    VStack(spacing: 3) {
-                        Circle().fill(Color("menuPointColor")).frame(width: 4, height: 4)
-                        Circle().fill(Color(hex: Constant.themeColor)).frame(width: 4, height: 4)
-                        Circle().fill(Color(red: 0x9E/255, green: 0xA6/255, blue: 0xB9/255)).frame(width: 4, height: 4)
-                    }
-                    .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
+                // ⋮ — the story holds while the menu is open (UIKit menu: it says when it opens / closes)
+                StoryDotsMenu(items: storyMenuItems(story: story, isOwn: isOwn, ownerUid: ownerUid, ownerName: ownerName),
+                              onOpen: { pauseStory() },
+                              onClose: {
+                                  // resume unless an item opened the alert / the report sheet / the profile
+                                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                      if !showHideAlert && !navigateToProfile && !isReporting { resumeStory() }
+                                  }
+                              })
+                .frame(width: 24, height: 24)
+                .accessibilityLabel("More")
+                .accessibilityIdentifier("storyMenu")
 
             } else if let seg = currentSegment, case .adMedia(let ad, _) = seg {
                 CachedAsyncImage(url: ad.ownerPhotoURL ?? resolvedOwnerPhoto(for: ad)) { img in
@@ -674,6 +655,51 @@ struct UnifiedStoryQueueView: View {
             StoryViewersSheet(storyId: story.id, viewsCount: story.viewsCount,
                               initialTab: 1, repliesOnly: true)
         }
+    }
+
+    /// The ⋮ menu: Delete (own) or For Visible, Hide / Unhide, Report.
+    private func storyMenuItems(story: UserStory, isOwn: Bool, ownerUid: String, ownerName: String) -> [StoryDotsMenu.Item] {
+        if isOwn {
+            return [.init(title: "Delete Story", destructive: true) {
+                StoryUploadManager.shared.deleteStory(id: story.id)
+                dismiss()
+            }]
+        }
+        var items = [StoryDotsMenu.Item(title: "For Visible") { pauseStory(); navigateToProfile = true }]
+        if isOwnerHidden {
+            items.append(.init(title: "Unhide \(ownerName)") {
+                var uids = Set(UserDefaults.standard.stringArray(forKey: "hiddenStoryUids") ?? [])
+                uids.remove(ownerUid)
+                UserDefaults.standard.set(Array(uids), forKey: "hiddenStoryUids")
+                isOwnerHidden = false
+            })
+        } else {
+            items.append(.init(title: "Hide \(ownerName)", destructive: true) {
+                pauseStory()   // keep the story still while the alert is up
+                showHideAlert = true
+            })
+        }
+        if ReportManager.canReport(ownerUid) {   // Report (App Store 1.2)
+            items.append(.init(title: "Report", destructive: true) {
+                pauseStory()
+                isReporting = true
+                ReportManager.reportStory(ownerUid: ownerUid, storyId: "\(story.id)") {
+                    isReporting = false
+                    resumeStory()
+                }
+            })
+        }
+        return items
+    }
+
+    private func pauseStory() {
+        isPaused = true
+        player?.pause()
+    }
+
+    private func resumeStory() {
+        isPaused = false
+        player?.play()
     }
 
     private var hideAlertTitle: String {

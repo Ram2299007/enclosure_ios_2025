@@ -31,6 +31,7 @@ struct StoryViewerView: View {
     @State private var showViewersSheet = false
     @State private var showRepliesSheet = false
     @State private var showHideAlert = false
+    @State private var isReporting = false
     @State private var isOwnerHidden = false
     @State private var isLiked = false
     @State private var likesCount: Int = 0
@@ -199,47 +200,15 @@ struct StoryViewerView: View {
                         Spacer()
 
                         // 3-dot menu — same style as MainActivityOld
-                        Menu {
-                            Button("For Visible") { navigateToProfile = true }
-                            if isOwnStory {
-                                Button("Delete Story", role: .destructive) {
-                                    if let story = currentStory {
-                                        StoryUploadManager.shared.deleteStory(id: story.id)
-                                        dismiss()
-                                    }
-                                }
-                            } else if isOwnerHidden {
-                                Button("Unhide \(ownerName)") {
-                                    var uids = Set(UserDefaults.standard.stringArray(forKey: "hiddenStoryUids") ?? [])
-                                    uids.remove(ownerUid)
-                                    UserDefaults.standard.set(Array(uids), forKey: "hiddenStoryUids")
-                                    isOwnerHidden = false
-                                }
-                            } else {
-                                Button("Hide \(ownerName)", role: .destructive) {
-                                    showHideAlert = true
-                                }
+                        StoryDotsMenu(items: viewerMenuItems(), onOpen: { pauseStory() }, onClose: {
+                            // resume unless an item opened an alert / the report sheet / the profile
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                if !showHideAlert && !navigateToProfile && !isReporting { resumeStory() }
                             }
-                            if !isOwnStory && ReportManager.canReport(ownerUid) {   // Report (App Store 1.2)
-                                Button("Report", role: .destructive) {
-                                    ReportManager.reportStory(ownerUid: ownerUid, storyId: "\(currentStory?.id ?? "")")
-                                }
-                            }
-                        } label: {
-                            VStack(spacing: 3) {
-                                Circle()
-                                    .fill(Color("menuPointColor"))
-                                    .frame(width: 4, height: 4)
-                                Circle()
-                                    .fill(Color(hex: Constant.themeColor))
-                                    .frame(width: 4, height: 4)
-                                Circle()
-                                    .fill(Color(red: 0x9E/255, green: 0xA6/255, blue: 0xB9/255))
-                                    .frame(width: 4, height: 4)
-                            }
-                            .frame(width: 24, height: 24)
-                        }
-                        .buttonStyle(.plain)
+                        })
+                        .frame(width: 24, height: 24)
+                        .accessibilityLabel("More")
+                        .accessibilityIdentifier("storyMenu")
                     }
                     .padding(.horizontal, 10)
                     .padding(.bottom, 6)
@@ -298,8 +267,11 @@ struct StoryViewerView: View {
         .onChange(of: showRepliesSheet) { open in
             if !open { isPaused = false; player?.play() }
         }
+        .onChange(of: navigateToProfile) { open in
+            if !open { resumeStory() }   // back from the owner's profile
+        }
         .alert("Hide \(ownerName)'s status updates?", isPresented: $showHideAlert) {
-            Button("Cancel", role: .cancel) { }
+            Button("Cancel", role: .cancel) { resumeStory() }
             Button("Hide", role: .destructive) {
                 var uids = Set(UserDefaults.standard.stringArray(forKey: "hiddenStoryUids") ?? [])
                 uids.insert(ownerUid)
@@ -312,6 +284,52 @@ struct StoryViewerView: View {
         }
         .ignoresSafeArea()
         } // end NavigationStack
+    }
+
+    /// The ⋮ menu: For Visible, Delete (own) or Hide / Unhide, Report.
+    private func viewerMenuItems() -> [StoryDotsMenu.Item] {
+        var items = [StoryDotsMenu.Item(title: "For Visible") { pauseStory(); navigateToProfile = true }]
+        if isOwnStory {
+            items.append(.init(title: "Delete Story", destructive: true) {
+                if let story = currentStory {
+                    StoryUploadManager.shared.deleteStory(id: story.id)
+                    dismiss()
+                }
+            })
+        } else if isOwnerHidden {
+            items.append(.init(title: "Unhide \(ownerName)") {
+                var uids = Set(UserDefaults.standard.stringArray(forKey: "hiddenStoryUids") ?? [])
+                uids.remove(ownerUid)
+                UserDefaults.standard.set(Array(uids), forKey: "hiddenStoryUids")
+                isOwnerHidden = false
+            })
+        } else {
+            items.append(.init(title: "Hide \(ownerName)", destructive: true) {
+                pauseStory()   // keep the story still while the alert is up
+                showHideAlert = true
+            })
+        }
+        if !isOwnStory && ReportManager.canReport(ownerUid) {   // Report (App Store 1.2)
+            items.append(.init(title: "Report", destructive: true) {
+                pauseStory()
+                isReporting = true
+                ReportManager.reportStory(ownerUid: ownerUid, storyId: "\(currentStory?.id ?? "")") {
+                    isReporting = false
+                    resumeStory()
+                }
+            })
+        }
+        return items
+    }
+
+    private func pauseStory() {
+        isPaused = true
+        player?.pause()
+    }
+
+    private func resumeStory() {
+        isPaused = false
+        player?.play()
     }
 
     // MARK: - Progress bar segment

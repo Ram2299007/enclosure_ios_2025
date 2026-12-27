@@ -31,10 +31,11 @@ enum ReportManager {
                      "content": String(text.prefix(4000)), "data_type": dataType, "media": media])
     }
 
-    static func reportStory(ownerUid: String, storyId: String) {
-        guard canReport(ownerUid) else { return }
+    /// onClose runs when the sheet closes (a reason picked or Cancel).
+    static func reportStory(ownerUid: String, storyId: String, onClose: (() -> Void)? = nil) {
+        guard canReport(ownerUid) else { onClose?(); return }
         ask(title: "Report this story?", note: "Enclosure will review this story. The person won't know you reported them.",
-            fields: ["kind": "story", "target_uid": ownerUid, "ref_id": storyId])
+            fields: ["kind": "story", "target_uid": ownerUid, "ref_id": storyId], onClose: onClose)
     }
 
     static func reportGroup(_ groupId: String) {
@@ -70,18 +71,19 @@ enum ReportManager {
         return top
     }
 
-    private static func ask(title: String, note: String, fields: [String: String]) {
+    private static func ask(title: String, note: String, fields: [String: String], onClose: (() -> Void)? = nil) {
         // after a menu closes, wait for its animation so the sheet has a window to show in
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            guard let top = topController() else { return }
+            guard let top = topController() else { onClose?(); return }
             let sheet = UIAlertController(title: title, message: note + "\n\nWhy are you reporting this?", preferredStyle: .actionSheet)
             for r in reasons {
                 sheet.addAction(UIAlertAction(title: r.title, style: .default) { _ in
                     var f = fields; f["reason"] = r.code; f["uid"] = me
                     send(f)
+                    onClose?()
                 })
             }
-            sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in onClose?() })
             if let pop = sheet.popoverPresentationController {   // iPad
                 pop.sourceView = top.view
                 pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
