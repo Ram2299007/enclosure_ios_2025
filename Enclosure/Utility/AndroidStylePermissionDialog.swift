@@ -209,6 +209,8 @@ class AndroidStylePermissionDialog: UIViewController {
     }()
 
     // Secondary "Not Now" button — lets users skip optional permissions
+    private let allowsSkip: Bool
+
     private lazy var secondaryButton: UIButton = {
         let button = UIButton(type: .system)
         button.setTitle("Not Now", for: .normal)
@@ -240,7 +242,10 @@ class AndroidStylePermissionDialog: UIViewController {
     ///   - permissionType: Type of permission (title/subtitle/icon).
     ///   - primaryButtonTitle: "Allow" (then show system alert) or "Settings" (then open app settings).
     ///   - onPrimaryTapped: Called after dialog dismisses; use to trigger system permission or open Settings.
-    init(permissionType: PermissionType, primaryButtonTitle: String, onPrimaryTapped: @escaping () -> Void, completion: @escaping (Bool) -> Void) {
+    ///   - allowsSkip: "Not Now" shown. Off before a system prompt (App Review 5.1.1(iv): the message must
+    ///     always lead on to the permission request); on for the "Settings" dialog after a denial.
+    init(permissionType: PermissionType, primaryButtonTitle: String, allowsSkip: Bool = true, onPrimaryTapped: @escaping () -> Void, completion: @escaping (Bool) -> Void) {
+        self.allowsSkip = allowsSkip
         self.permissionType = permissionType
         self.primaryButtonTitle = primaryButtonTitle
         self.onPrimaryTapped = onPrimaryTapped
@@ -289,8 +294,9 @@ class AndroidStylePermissionDialog: UIViewController {
         
         cardStackView.addArrangedSubview(buttonsStackView)
         
-        // Add "Not Now" then primary button so Cancel is on the left, Continue on the right
-        buttonsStackView.addArrangedSubview(secondaryButton)
+        // Add "Not Now" then primary button so Cancel is on the left, Continue on the right.
+        // Before a system prompt there is only "Continue": the user always reaches Apple's request.
+        if allowsSkip { buttonsStackView.addArrangedSubview(secondaryButton) }
         buttonsStackView.addArrangedSubview(primaryButton)
     }
     
@@ -330,11 +336,15 @@ class AndroidStylePermissionDialog: UIViewController {
         
         // Buttons 36dp height (Android)
         NSLayoutConstraint.activate([
-            secondaryButton.heightAnchor.constraint(equalToConstant: 36),
-            secondaryButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 80),
             primaryButton.heightAnchor.constraint(equalToConstant: 36),
             primaryButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 80)
         ])
+        if allowsSkip {
+            NSLayoutConstraint.activate([
+                secondaryButton.heightAnchor.constraint(equalToConstant: 36),
+                secondaryButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 80)
+            ])
+        }
     }
     
     private func updateIcon() {
@@ -373,6 +383,7 @@ class AndroidStylePermissionManager {
     func showPermissionDialog(
         for type: AndroidStylePermissionDialog.PermissionType,
         primaryButtonTitle: String,
+        allowsSkip: Bool = true,
         from viewController: UIViewController,
         onPrimaryTapped: @escaping () -> Void,
         completion: @escaping (Bool) -> Void
@@ -380,6 +391,7 @@ class AndroidStylePermissionManager {
         let permissionDialog = AndroidStylePermissionDialog(
             permissionType: type,
             primaryButtonTitle: primaryButtonTitle,
+            allowsSkip: allowsSkip,
             onPrimaryTapped: onPrimaryTapped,
             completion: completion
         )
@@ -414,6 +426,7 @@ class AndroidStylePermissionManager {
                     self.showPermissionDialog(
                         for: type,
                         primaryButtonTitle: "Continue",
+                        allowsSkip: false,   // 5.1.1(iv): always go on to the system prompt
                         from: viewController,
                         onPrimaryTapped: {
                             self.requestSystemPermission(for: type, completion: completion)
