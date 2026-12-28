@@ -16,6 +16,7 @@ struct whatsYourNumber: View {
     @State private var selectedCountryCode: String = "+1"
     @State private var selectedCountryShortCode: String = "US"
     @State private var selectedCountryID: String = "502"
+    @State private var countries: [FlagModel] = []   // for numbers typed with their own +code
     @State private var homeCountryApplied = false
     @State private var shakeOffset: CGFloat = 0
     @State private var phoneError: String? = nil  // Error message for phone number
@@ -37,11 +38,12 @@ struct whatsYourNumber: View {
             if #available(iOS 16, *) { return Locale.current.region?.identifier }
             return Locale.current.regionCode
         }()
-        guard let iso = region?.uppercased(), iso.count == 2, iso != "US",
-              let url = URL(string: Constant.baseURL + "get_country_list") else { return }
+        guard let url = URL(string: Constant.baseURL + "get_country_list") else { return }
         URLSession.shared.dataTask(with: url) { data, _, _ in
             guard let data = data,
-                  let list = try? JSONDecoder().decode(CountryResponse.self, from: data).data,
+                  let list = try? JSONDecoder().decode(CountryResponse.self, from: data).data else { return }
+            DispatchQueue.main.async { countries = list }
+            guard let iso = region?.uppercased(), iso.count == 2, iso != "US",
                   let c = list.first(where: { $0.country_code.uppercased() == iso }) else { return }
             DispatchQueue.main.async {
                 guard selectedCountryCode == "+1", selectedCountryShortCode == "US" else { return }
@@ -96,10 +98,19 @@ struct whatsYourNumber: View {
                                         .focused($isFocused)
                                         .onChange(of: phoneNumber) { newValue in
                                             phoneError = nil
-                                            // Only limit length for India (+91) to 10 digits
-                                            if selectedCountryCode == "+91" && newValue.count > 10 {
-                                                phoneNumber = String(newValue.prefix(10))
+                                            // digits only; a typed / pasted +code picks the country and leaves the field
+                                            let clean = PhoneInput.normalize(newValue, currentCode: selectedCountryCode, countries: countries)
+                                            if let c = clean.country {
+                                                selectedCountryCode = "+" + c.country_c_code
+                                                selectedCountryShortCode = c.country_code
+                                                selectedCountryID = c.c_id
                                             }
+                                            var number = clean.number
+                                            // Only limit length for India (+91) to 10 digits
+                                            if (clean.country.map { "+" + $0.country_c_code } ?? selectedCountryCode) == "+91" && number.count > 10 {
+                                                number = String(number.prefix(10))
+                                            }
+                                            if number != newValue { phoneNumber = number }
                                             // For other country codes, no length limit
                                         }
                                 }
