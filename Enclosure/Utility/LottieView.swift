@@ -236,12 +236,12 @@ func getTypingIndicatorAnimationName(for themeColor: String) -> String {
         return "yellow_modern"
     case "#346667":
         return "richgreen_modern"
-    case "#9846D9":
-        return "ec_modern"
-    case "#A81010":
+    case "#9846D9":   // violet
         return "voilet_modern"
-    default:
+    case "#A81010":   // dark red (was the violet bubble)
         return "red2_modern"
+    default:
+        return "ec_modern"
     }
 }
 
