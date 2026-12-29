@@ -87,6 +87,9 @@ final class NativeVideoCallSession: ObservableObject {
         declineToken = CallSignals.once(type: CallSignals.decline, video: true,
                                         from: payload.receiverId, roomId: roomId) { [weak self] in
             guard let self = self, !self.isCallConnected, !self.isCallEnded else { return }
+            // Taken on another of their devices (e.g. Enclosure Web answered while their phone was
+            // declined): they are in the room, so this decline does not end the call.
+            if self.peerSeen { NSLog("📞 [VideoSession] Decline ignored: the callee is already in the call"); return }
             NSLog("📞 [VideoSession] Callee declined")
             self.endCall()
         }
