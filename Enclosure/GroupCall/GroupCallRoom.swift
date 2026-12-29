@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import CryptoKit
 import LiveKit
 
@@ -102,6 +103,7 @@ final class GroupCallRoom: NSObject, RoomDelegate, @unchecked Sendable {
             if camera {
                 do { try await room.localParticipant.setCamera(enabled: true) }
                 catch { NSLog("⚠️ [GroupCall] camera: \(error)") }
+                attachTurn()
                 if let t = room.localParticipant.firstCameraVideoTrack { main { self.onVideo?(self.myIdentity, t) } }
             }
         }
@@ -112,9 +114,20 @@ final class GroupCallRoom: NSObject, RoomDelegate, @unchecked Sendable {
     func setCamera(_ on: Bool) {
         Task {
             try? await room.localParticipant.setCamera(enabled: on)
+            if on { attachTurn() }
             let t = on ? room.localParticipant.firstCameraVideoTrack : nil
             main { self.onVideo?(self.myIdentity, t) }
         }
+    }
+
+    /// Kept here: a capturer holds its processor weakly.
+    private let turn = CameraTurnProcessor()
+
+    private func attachTurn() {
+        guard let cam = (room.localParticipant.firstCameraVideoTrack as? LocalVideoTrack)?.capturer as? CameraCapturer,
+              cam.processor !== turn else { return }
+        turn.capturer = cam
+        cam.processor = turn
     }
 
     func switchCamera() {
@@ -287,4 +300,56 @@ final class GroupCallRoom: NSObject, RoomDelegate, @unchecked Sendable {
     }
 
     private func main(_ f: @escaping () -> Void) { DispatchQueue.main.async(execute: f) }
+}
+
+
+/// The app is portrait-locked and LiveKit's camera takes its turn from the screen, so a phone held
+/// sideways sent a sideways picture. This sets each camera frame's rotation from how the phone is
+/// actually held (UIDevice), with the same values WebRTC's camera capturer uses for each screen
+/// orientation: like WhatsApp, and like our 1:1 video calls.
+final class CameraTurnProcessor: NSObject, VideoProcessor, @unchecked Sendable {
+    weak var capturer: CameraCapturer?
+    private let lock = NSLock()
+    private var held: UIDeviceOrientation = .portrait
+    private var observer: NSObjectProtocol?
+
+    override init() {
+        super.init()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            self.update(UIDevice.current.orientation)
+            self.observer = NotificationCenter.default.addObserver(
+                forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.update(UIDevice.current.orientation)
+            }
+        }
+    }
+
+    deinit {
+        if let o = observer {
+            NotificationCenter.default.removeObserver(o)
+            DispatchQueue.main.async { UIDevice.current.endGeneratingDeviceOrientationNotifications() }
+        }
+    }
+
+    private func update(_ o: UIDeviceOrientation) {
+        guard o.isPortrait || o.isLandscape else { return }   // flat on a table: keep the last one
+        lock.lock(); held = o; lock.unlock()
+    }
+
+    func process(frame: VideoFrame) -> VideoFrame? {
+        // 90 = the portrait screen's value: anything else means the screen itself turned.
+        guard frame.rotation == ._90 else { return frame }
+        lock.lock(); let o = held; lock.unlock()
+        let front = capturer?.position != .back
+        let want: VideoRotation
+        switch o {
+        case .portraitUpsideDown: want = ._270
+        case .landscapeLeft: want = front ? ._180 : ._0    // = screen landscapeRight
+        case .landscapeRight: want = front ? ._0 : ._180   // = screen landscapeLeft
+        default: return frame
+        }
+        return VideoFrame(dimensions: frame.dimensions, rotation: want, timeStampNs: frame.timeStampNs, buffer: frame.buffer)
+    }
 }
