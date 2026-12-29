@@ -94,8 +94,7 @@ struct SettingsView: View {
                 navigateToBlockedContacts = true
             }
 
-            // Last seen and online (one setting with Android and Enclosure Web)
-            LastSeenSettingsRow()
+            // no "Last seen and online" row: Enclosure shows nobody's online / last seen (2026-12-29)
             
             // Account — navigates directly to change number screen
             AndroidSettingsItem(
