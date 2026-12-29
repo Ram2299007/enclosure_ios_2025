@@ -554,16 +554,13 @@ struct chatView: View {
         
         var body: some View {
             if typing.uids.contains(chat.uid) {
-                // "typing…" with the same bubble as in the chat (Android / Enclosure Web too)
+                // only the typing bubble (no word), the same as in the chat (Android / Enclosure Web too)
                 HStack(spacing: 3) {
                     LottieView(animationName: getTypingIndicatorAnimationName(for: Constant.themeColor))
                         .frame(width: 28, height: 28)
                         .padding(.leading, -4)
                         .padding(.vertical, -5)
-                    Text("typing…")
-                        .font(.custom("Inter18pt-Medium", size: 13))
-                        .foregroundColor(Color("gray3"))
-                        .lineLimit(1)
+                        .accessibilityLabel("typing")
                 }
             } else {
                 preview
