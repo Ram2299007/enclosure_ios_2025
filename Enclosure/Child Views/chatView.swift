@@ -498,6 +498,7 @@ struct chatView: View {
     
     struct CaptionTextView: View {
         var chat: UserActiveContactModel
+        @ObservedObject private var typing = ChatListTyping.shared
         
         // Computed property to get caption text and image icon based on dataType
         // Matching Android adapter logic: lines 305-422
@@ -552,6 +553,24 @@ struct chatView: View {
         }
         
         var body: some View {
+            if typing.uids.contains(chat.uid) {
+                // "typing…" with the same bubble as in the chat (Android / Enclosure Web too)
+                HStack(spacing: 3) {
+                    LottieView(animationName: getTypingIndicatorAnimationName(for: Constant.themeColor))
+                        .frame(width: 28, height: 28)
+                        .padding(.leading, -4)
+                        .padding(.vertical, -5)
+                    Text("typing…")
+                        .font(.custom("Inter18pt-Medium", size: 13))
+                        .foregroundColor(Color("gray3"))
+                        .lineLimit(1)
+                }
+            } else {
+                preview
+            }
+        }
+
+        private var preview: some View {
             HStack(spacing: 3) { // drawablePadding="3dp" from Android XML (exact match)
                 // Image icon (if available) - matching Android drawable resources
                 if let imageName = captionContent.imageName, ChatDrafts.preview(ChatDrafts.user(chat.uid)) == nil {

@@ -6,6 +6,8 @@ extension Notification.Name {
     static let inboxUpdated = Notification.Name("InboxClient.inboxUpdated")
     /// Posted after a group's history on the phone changed. userInfo: "groupId", "modelId".
     static let groupHistoryUpdated = Notification.Name("ChatSync.groupHistoryUpdated")
+    /// Someone is typing to me (chat list). userInfo: "from" (String), "on" (Bool). Main thread.
+    static let inboxTyping = Notification.Name("InboxClient.typing")
 }
 
 /// The user's message inbox on the realtime server (roadmap #16, store-and-forward).
@@ -78,6 +80,15 @@ final class InboxClient {
             guard self.isOpen else { return }   // sent after the connect
             if let show = show { self.pendingShow = nil; self.sendPlain(["t": "lastseen", "show": show]) }
             else { self.sendPlain(["t": "lastseen"]) }
+        }
+    }
+
+    /// Tells the other user's devices that I am typing to them (shown in their chat list).
+    func typing(to uid: String, on: Bool) {
+        guard !uid.isEmpty else { return }
+        queue.async {
+            guard self.isOpen else { return }
+            self.sendPlain(["t": "typing", "to": uid, "on": on])
         }
     }
 
@@ -319,6 +330,12 @@ final class InboxClient {
             let online = (m["online"] as? Bool) ?? false
             let last = (m["last"] as? NSNumber)?.int64Value ?? 0
             DispatchQueue.main.async { h(uid, online, last) }
+        case "typing":
+            guard let from = m["from"] as? String, !from.isEmpty else { break }
+            let on = (m["on"] as? Bool) ?? false
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .inboxTyping, object: nil, userInfo: ["from": from, "on": on])
+            }
         case "lastseen":
             let show = (m["show"] as? Bool) ?? true
             let h = lastSeenHandler
@@ -617,5 +634,33 @@ enum ChatSync {
     static func deletedForEveryone(otherUid: String, modelId: String) {
         deletedLocally(otherUid: otherUid, modelId: modelId)
         InboxClient.shared.sendEvent(to: otherUid, kind: "delete", body: ["modelId": modelId])
+    }
+}
+
+
+/// Who is typing to me right now, for the chat list (from InboxClient "typing" frames).
+/// Hidden 6 s after the last frame, like the bubble in the chat. Main thread.
+final class ChatListTyping: ObservableObject {
+    static let shared = ChatListTyping()
+    @Published private(set) var uids: Set<String> = []
+    private var hide: [String: DispatchWorkItem] = [:]
+
+    private init() {
+        NotificationCenter.default.addObserver(forName: .inboxTyping, object: nil, queue: .main) { [weak self] n in
+            guard let from = n.userInfo?["from"] as? String else { return }
+            self?.set(from, (n.userInfo?["on"] as? Bool) ?? false)
+        }
+    }
+
+    private func set(_ uid: String, _ on: Bool) {
+        hide.removeValue(forKey: uid)?.cancel()
+        if on {
+            let work = DispatchWorkItem { [weak self] in self?.set(uid, false) }
+            hide[uid] = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+            if !uids.contains(uid) { uids.insert(uid) }
+        } else if uids.contains(uid) {
+            uids.remove(uid)
+        }
     }
 }

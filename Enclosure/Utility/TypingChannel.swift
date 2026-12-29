@@ -242,7 +242,10 @@ final class TypingChannel {
 
     @discardableResult
     private func send(_ on: Bool) -> Bool {
+        // Also to the other user's inbox socket, so their chat list shows "typing" too.
+        InboxClient.shared.typing(to: otherUid, on: on)
         room.send(["type": "typing", "receiver": "all", "uid": myUid, "name": myName, "on": on], volatile: true)
+        return true   // the inbox copy is sent even when the room is not open yet
     }
 
     private func setRemote(_ typing: Bool) {
