@@ -45,10 +45,10 @@ struct flagScreen: View {
                         VStack(spacing: 0) {
                             let _ = print("📊 Total flags to display: \(viewModel.filteredFlags.count)")
 
+                            // Button rows (not onTapGesture): a finger that starts a scroll does not pick the
+                            // country under it. App Review got Aruba / Namibia while looking for United States.
                             ForEach(viewModel.filteredFlags) { flag in
-                                FlagRowView(model: flag)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
+                                Button {
                                         print("🔵 Row tapped for country: \(flag.country_name)")
 
                                         isSearchFocused = false
@@ -64,16 +64,17 @@ struct flagScreen: View {
                                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                                             dismiss()
                                         }
-                                    }
+                                } label: {
+                                    FlagRowView(model: flag)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                         .padding(.horizontal, 10)
                     }
+                    .scrollDismissesKeyboard(.immediately)   // was a tap gesture around the whole list
                 }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                hideKeyboard()
             }
         }
         .navigationTitle(isSearchActive ? "" : "Select Country")
