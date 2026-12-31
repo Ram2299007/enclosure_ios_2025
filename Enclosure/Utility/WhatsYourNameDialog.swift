@@ -125,6 +125,9 @@ struct WhatsYourNameDialog: View {
                     .font(.custom("Inter18pt-Regular", size: 16))
                     .padding(.horizontal, 16)
                     .frame(height: 55)
+                    // a tap anywhere in the box (also on the "Age" label) opens the number field
+                    .contentShape(Rectangle())
+                    .onTapGesture { isAgeFocused = true }
                     .overlay(
                         RoundedRectangle(cornerRadius: 15)
                             .stroke(showAgeError ? Color.red : (isAgeFocused ? Color("TextColor") : Color("gray3")), lineWidth: 1.5)

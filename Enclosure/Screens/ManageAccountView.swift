@@ -213,7 +213,7 @@ struct ManageAccountView: View {
                         Text("Country")
                             .font(.custom("Inter18pt-Regular", size: 12))
                             .foregroundColor(Color("TextColor").opacity(0.45))
-                        Text("India")
+                        Text(currentCountryCode.isEmpty ? "—" : (adCountry(forDialCode: currentCountryCode) ?? "+\(currentCountryCode)"))
                             .font(.custom("Inter18pt-Medium", size: 15))
                             .foregroundColor(Color("TextColor"))
                     }
@@ -404,7 +404,13 @@ struct ManageAccountView: View {
     }
     
     private func splitCountryCodeAndNationalNumber(phoneNumber: String) -> (String, String) {
-        // Simple parsing - in real app you might want to use a proper phone number library
+        // The dial code saved at login ("+1", "+91", "+297" …) tells where the country code ends.
+        let saved = (UserDefaults.standard.string(forKey: Constant.country_Code) ?? "")
+            .trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "+", with: "")
+        let digits = phoneNumber.hasPrefix("+") ? String(phoneNumber.dropFirst()) : phoneNumber
+        if !saved.isEmpty, digits.hasPrefix(saved), digits.count > saved.count {
+            return (saved, String(digits.dropFirst(saved.count)))
+        }
         if phoneNumber.hasPrefix("+") {
             let withoutPlus = String(phoneNumber.dropFirst())
             if withoutPlus.count >= 2 {

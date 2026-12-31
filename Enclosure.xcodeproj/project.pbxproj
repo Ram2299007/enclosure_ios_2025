@@ -670,7 +670,7 @@
 				CODE_SIGN_ENTITLEMENTS = EnclosureNotificationContentExtension/EnclosureNotificationContentExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = XR82K974UJ;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = EnclosureNotificationContentExtension/Info.plist;
@@ -702,7 +702,7 @@
 				CODE_SIGN_ENTITLEMENTS = EnclosureNotificationContentExtension/EnclosureNotificationContentExtensionRelease.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = XR82K974UJ;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = EnclosureNotificationContentExtension/Info.plist;
@@ -858,7 +858,7 @@
 				CODE_SIGN_ENTITLEMENTS = Enclosure/Enclosure.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_ASSET_PATHS = "\"Enclosure/Preview Content\"";
 				DEVELOPMENT_TEAM = XR82K974UJ;
 				ENABLE_PREVIEWS = YES;
@@ -905,7 +905,7 @@
 				CODE_SIGN_ENTITLEMENTS = Enclosure/EnclosureRelease.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_ASSET_PATHS = "\"Enclosure/Preview Content\"";
 				DEVELOPMENT_TEAM = XR82K974UJ;
 				ENABLE_PREVIEWS = YES;
@@ -1022,7 +1022,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = EnclosureNotificationService/EnclosureNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = XR82K974UJ;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = EnclosureNotificationService/Info.plist;
@@ -1052,7 +1052,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = EnclosureNotificationService/EnclosureNotificationServiceRelease.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = XR82K974UJ;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = EnclosureNotificationService/Info.plist;
@@ -1082,7 +1082,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = EnclosureShareExtension/EnclosureShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = XR82K974UJ;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = EnclosureShareExtension/Info.plist;
@@ -1112,7 +1112,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = EnclosureShareExtension/EnclosureShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = XR82K974UJ;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = EnclosureShareExtension/Info.plist;
