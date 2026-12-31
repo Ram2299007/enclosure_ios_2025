@@ -1,4 +1,5 @@
 import SwiftUI
+import FirebaseCrashlytics
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -53,6 +54,7 @@ struct SettingsView: View {
             Text(alertMessage)
         }
         .onAppear {
+            Crashlytics.crashlytics().log("Settings opened")   // breadcrumb in crash reports
             myNumber = UserDefaults.standard.string(forKey: Constant.PHONE_NUMBERKEY) ?? ""
             numberCheckDue = NumberCheck.isDue
             loadUserProfile()
