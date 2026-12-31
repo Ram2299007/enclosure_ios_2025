@@ -418,7 +418,7 @@ class AndroidStylePermissionManager {
                             if let url = URL(string: UIApplication.openSettingsURLString) {
                                 UIApplication.shared.open(url)
                             }
-                            completion(true)
+                            completion(false)   // still denied: the caller must not use camera/mic/photos now
                         },
                         completion: completion
                     )
@@ -442,7 +442,7 @@ class AndroidStylePermissionManager {
                             if let url = URL(string: UIApplication.openSettingsURLString) {
                                 UIApplication.shared.open(url)
                             }
-                            completion(true)
+                            completion(false)   // still denied: the caller must not use camera/mic/photos now
                         },
                         completion: completion
                     )
